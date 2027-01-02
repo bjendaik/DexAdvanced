@@ -5,37 +5,39 @@
     "en": "Internet Firewall",
     "vi": "Tường lửa ứng dụng"
   },
-  "version": "0.1.0-dev.9",
+  "version": "0.1.0-dev.10",
   "releaseNotes": {
-    "version": "0.1.0-dev.9",
+    "version": "0.1.0-dev.10",
     "releaseDate": "2027-01-02",
     "translations": {
       "en": {
         "features": [
-          "Replaced DEV8 single START-only shortcuts with explicit ON/OFF Dynamic Shortcut pairs: Enable/Disable Firewall (`fw_firewall_on` / `fw_firewall_off`) and Enable/Disable profile (`fw_profile_on_<id>` / `fw_profile_off_<id>`).",
-          "Profile ON/OFF shortcut pairs auto-create, rename, and delete with each profile using stable UUID-based shortcut IDs."
+          "Added System Private DNS management via Shizuku UID 2000 (`private_dns_mode` / `private_dns_specifier`) with Off, Automatic, Cloudflare (`one.one.one.one`), Google DNS (`dns.google`), AdGuard DNS (`dns.adguard-dns.com`), Quad9 (`dns.quad9.net`), personal NextDNS, and Custom DoT hostname options.",
+          "Added a compact Private DNS row inside the status card opening a Material 3 picker with explicit Apply and Restore previous DNS actions (no 4th tab, no auto-apply on selection).",
+          "Added optional per-profile Private DNS configuration (defaulting to “Do not change DNS” for existing and new profiles) and opt-in explicit Enable/Restore DNS Dynamic Shortcut pairs in the Routines tab."
         ],
         "fixes": [
-          "Purged retired DEV8 single shortcut IDs (`fw_firewall` and `fw_profile_<id>`) alongside older DEV4–DEV7 IDs while preserving other DexAdvanced modules' shortcuts and warning when ShortcutManager limits are reached.",
-          "Allowed explicit Disable Firewall and Disable profile shortcuts to cleanly deactivate matching active manual states while keeping overlapping routines, unrelated manual blocks, temporary timers, and foreign/unverified OEM_DENY_3 rules untouched."
+          "Added an independent Private DNS Recovery Journal (schema v5) with write-ahead persistence, external-modification protection, pending restore retry on Shizuku reconnect, and automatic rollback on failed hostname resolution without ever downgrading encrypted DNS to unencrypted.",
+          "Bumped FirewallUserService SERVICE_VERSION to 2 so OTA upgrades bind the new Private DNS AIDL methods cleanly."
         ],
         "improvements": [
-          "Updated Routines tab text and Guided Tour instructions to explain using separate Enable and Disable shortcuts with explicit START/STOP phases (no blind toggling) since Samsung Modes & Routines has no public reversible action API for third-party apps.",
-          "Preserved all 15 Guided Tour step IDs, completion progress, and all DEV7/DEV8 UI and safety improvements. No new Hover Tooltips added in DEV9."
+          "Extended diagnostics within the 12-line Bug Report cap with privacy-safe DNS verification state while redacting personal NextDNS and custom hostnames and never logging DNS query history.",
+          "Expanded Guided Tour to v5 with 3 new DNS steps while preserving all 15 existing step IDs and completion progress. No new Hover Tooltips added in DEV10."
         ]
       },
       "vi": {
         "features": [
-          "Thay thế shortcut chỉ có START ở DEV8 bằng cặp Dynamic Shortcut Bật/Tắt tường minh: Bật/Tắt tường lửa (`fw_firewall_on` / `fw_firewall_off`) và Bật/Tắt hồ sơ (`fw_profile_on_<id>` / `fw_profile_off_<id>`).",
-          "Cặp shortcut Bật/Tắt hồ sơ tự động tạo, đổi tên và xóa đồng bộ theo từng hồ sơ với ID UUID ổn định."
+          "Bổ sung quản lý DNS riêng tư hệ thống qua Shizuku UID 2000 (`private_dns_mode` / `private_dns_specifier`) với các lựa chọn: Tắt, Tự động, Cloudflare (`one.one.one.one`), Google DNS (`dns.google`), AdGuard DNS (`dns.adguard-dns.com`), Quad9 (`dns.quad9.net`), NextDNS cá nhân và DNS DoT tùy chỉnh.",
+          "Thêm một dòng DNS riêng tư gọn nhẹ trong thẻ trạng thái để mở hộp thoại Material 3 với nút Áp dụng và Khôi phục DNS trước đó tường minh (không thêm tab thứ tư, không tự đổi khi đang chọn).",
+          "Tích hợp cấu hình DNS tùy chọn vào hồ sơ Firewall (mặc định “Không thay đổi DNS” cho cả hồ sơ cũ và mới) và các cặp shortcut Bật/Khôi phục DNS do người dùng tự chọn bật trong tab Lịch trình."
         ],
         "fixes": [
-          "Dọn sạch shortcut DEV8 cũ (`fw_firewall` và `fw_profile_<id>`) cùng các ID DEV4–DEV7 cũ, giữ nguyên shortcut của module khác và cảnh báo rõ nếu vượt giới hạn ShortcutManager.",
-          "Cho phép shortcut Tắt tường lửa và Tắt hồ sơ tắt đúng trạng thái đang bật thủ công tương ứng mà không xóa cấu hình chặn, không ảnh hưởng lịch trình chồng chéo, chặn thủ công khác, hẹn giờ tạm thời hay quy tắc OEM_DENY_3 ngoài quyền quản lý."
+          "Xây dựng nhật ký phục hồi DNS riêng tư độc lập (schema v5) với ghi trước khi áp dụng, bảo vệ khi DNS bị đổi từ bên ngoài, chờ khôi phục khi mất Shizuku và tự hoàn tác khi hostname mới lỗi kết nối mà không hạ cấp DNS mã hóa xuống không mã hóa.",
+          "Tăng SERVICE_VERSION của FirewallUserService lên 2 để Shizuku nạp đúng giao diện AIDL mới sau khi cập nhật OTA."
         ],
         "improvements": [
-          "Cập nhật nội dung tab Lịch trình và Guided Tour hướng dẫn dùng cặp shortcut Bật/Tắt riêng với sự kiện START/STOP tường minh (không toggle mù) vì Samsung Modes & Routines không có API công khai cho hành động đảo ngược bên thứ ba.",
-          "Giữ nguyên toàn bộ 15 ID bước Guided Tour, tiến độ đã hoàn thành và mọi cải tiến DEV7/DEV8. Chưa thêm Hover Tooltip mới ở DEV9."
+          "Bổ sung trạng thái DNS đã bảo vệ quyền riêng tư trong giới hạn 12 dòng Bug Report TXT (ẩn hostname NextDNS cá nhân và DNS tùy chỉnh, không ghi lịch sử truy vấn).",
+          "Nâng cấp Guided Tour lên v5 với 3 bước DNS mới, giữ nguyên 15 ID bước cũ và tiến độ đã hoàn thành. Chưa thêm Hover Tooltip mới ở DEV10."
         ]
       }
     }

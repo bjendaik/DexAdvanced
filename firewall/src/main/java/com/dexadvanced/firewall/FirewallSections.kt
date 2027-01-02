@@ -39,6 +39,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
+import com.dexadvanced.bridge.tutorialAnchor
+
 /**
  * Dedicated full-screen section layout for Firewall Profiles (phone: 1 col, Samsung DeX: 2 cols).
  */
@@ -52,6 +54,7 @@ internal fun ProfilesLayout(
     onCreate: (String) -> Unit,
     onRename: (String, String) -> Unit,
     onEditApps: (FirewallProfile) -> Unit,
+    onEditDns: (FirewallProfile) -> Unit,
     onDuplicate: (String) -> Unit,
     onDelete: (String) -> Unit,
     onApply: (String?) -> Unit,
@@ -153,20 +156,22 @@ internal fun ProfilesLayout(
                     )
                 } else if (isWide) {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        store.profiles.chunked(2).forEach { pair ->
+                        store.profiles.chunked(2).forEachIndexed { rowIdx, pair ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(24.dp),
                             ) {
-                                pair.forEach { profile ->
+                                pair.forEachIndexed { colIdx, profile ->
                                     Box(Modifier.weight(1f)) {
                                         ProfileItemCard(
                                             profile = profile,
                                             isActive = store.activeProfileId == profile.id,
                                             borderColor = borderColor,
                                             enabled = !isBusy,
+                                            anchorDnsButton = rowIdx == 0 && colIdx == 0,
                                             onApply = { onApply(profile.id) },
                                             onEditApps = { onEditApps(profile) },
+                                            onEditDns = { onEditDns(profile) },
                                             onRename = { renamingProfile = profile },
                                             onDuplicate = { onDuplicate(profile.id) },
                                             onDelete = { onDelete(profile.id) },
@@ -179,14 +184,16 @@ internal fun ProfilesLayout(
                     }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        store.profiles.forEach { profile ->
+                        store.profiles.forEachIndexed { idx, profile ->
                             ProfileItemCard(
                                 profile = profile,
                                 isActive = store.activeProfileId == profile.id,
                                 borderColor = borderColor,
                                 enabled = !isBusy,
+                                anchorDnsButton = idx == 0,
                                 onApply = { onApply(profile.id) },
                                 onEditApps = { onEditApps(profile) },
+                                onEditDns = { onEditDns(profile) },
                                 onRename = { renamingProfile = profile },
                                 onDuplicate = { onDuplicate(profile.id) },
                                 onDelete = { onDelete(profile.id) },
@@ -247,12 +254,16 @@ private fun ProfileItemCard(
     isActive: Boolean,
     borderColor: Color,
     enabled: Boolean,
+    anchorDnsButton: Boolean,
     onApply: () -> Unit,
     onEditApps: () -> Unit,
+    onEditDns: () -> Unit,
     onRename: () -> Unit,
     onDuplicate: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val dnsSummary = profile.dnsConfig?.let { dnsPresetDisplayName(it.preset) }
+        ?: stringResource(R.string.fw_dns_profile_unchanged)
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surface,
@@ -281,10 +292,17 @@ private fun ProfileItemCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    val meta = if (profile.dnsConfig != null) {
+                        stringResource(R.string.fw_profile_app_count, profile.blockedPackages.size) + " • " + dnsSummary
+                    } else {
+                        stringResource(R.string.fw_profile_app_count, profile.blockedPackages.size)
+                    }
                     Text(
-                        text = stringResource(R.string.fw_profile_app_count, profile.blockedPackages.size),
+                        text = meta,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 if (isActive) {
@@ -302,6 +320,19 @@ private fun ProfileItemCard(
                 }
                 OutlinedButton(onClick = onEditApps, enabled = enabled) {
                     Text(stringResource(R.string.fw_action_edit_apps))
+                }
+                OutlinedButton(
+                    onClick = onEditDns,
+                    enabled = enabled,
+                    modifier = if (anchorDnsButton) Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_PROFILE_DNS) else Modifier,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_fw_dns),
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.fw_dns_short_label))
                 }
                 TextButton(onClick = onRename, enabled = enabled) {
                     Text(stringResource(R.string.fw_action_rename))
@@ -346,6 +377,7 @@ internal fun ModesRoutinesLayout(
     isWide: Boolean,
     borderColor: Color,
     onUpdateConfig: ((RoutineIntegrationConfig) -> RoutineIntegrationConfig) -> Unit,
+    onUpsertDnsShortcut: (PrivateDnsPreset, String, Boolean) -> Unit,
     onGoToProfiles: () -> Unit,
 ) {
     val cfg = state.store.routineConfig
@@ -515,19 +547,92 @@ internal fun ModesRoutinesLayout(
         }
     }
 
-    if (isWide) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(24.dp),
-            verticalAlignment = Alignment.Top,
+    val dnsShortcutsCard: @Composable (Modifier) -> Unit = { mod ->
+        Card(
+            modifier = mod
+                .fillMaxWidth()
+                .tutorialAnchor(FirewallTutorial.ANCHOR_ROUTINES_DNS),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, borderColor),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         ) {
-            actionsCard(Modifier.weight(1f))
-            profilesGuideCard(Modifier.weight(1f))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_fw_dns),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.fw_routines_dns_header),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+
+                val entriesByKey = cfg.dnsShortcuts.associateBy { it.key }
+                PrivateDnsPolicy.defaultRoutinePresetKeys().forEach { preset ->
+                    val entry = entriesByKey[preset.key]
+                    RoutineSectionToggleRow(
+                        label = dnsPresetDisplayName(preset),
+                        checked = entry?.enabled == true,
+                        enabled = cfg.enabled && state.shortcutAvailable,
+                        onCheckedChange = { enabled -> onUpsertDnsShortcut(preset, "", enabled) },
+                    )
+                }
+
+                val activeCustomHost = state.dnsState.takeIf { it.effectivePreset == PrivateDnsPreset.CUSTOM }?.specifier.orEmpty()
+                val activeNextDnsHost = state.dnsState.takeIf { it.effectivePreset == PrivateDnsPreset.NEXTDNS }?.specifier.orEmpty()
+                listOf(
+                    PrivateDnsPreset.NEXTDNS to (entriesByKey[PrivateDnsPreset.NEXTDNS.key]?.config?.customHostname.orEmpty().ifBlank { activeNextDnsHost }),
+                    PrivateDnsPreset.CUSTOM to (entriesByKey[PrivateDnsPreset.CUSTOM.key]?.config?.customHostname.orEmpty().ifBlank { activeCustomHost }),
+                ).forEach { (preset, host) ->
+                    if (host.isNotBlank()) {
+                        val entry = entriesByKey[preset.key]
+                        RoutineSectionToggleRow(
+                            label = dnsPresetDisplayName(preset),
+                            checked = entry?.enabled == true,
+                            enabled = cfg.enabled && state.shortcutAvailable,
+                            onCheckedChange = { enabled -> onUpsertDnsShortcut(preset, host, enabled) },
+                        )
+                    }
+                }
+
+                Text(
+                    text = stringResource(R.string.fw_routines_dns_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+
+    if (isWide) {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                actionsCard(Modifier.weight(1f))
+                profilesGuideCard(Modifier.weight(1f))
+            }
+            dnsShortcutsCard(Modifier)
         }
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             actionsCard(Modifier)
             profilesGuideCard(Modifier)
+            dnsShortcutsCard(Modifier)
         }
     }
 }

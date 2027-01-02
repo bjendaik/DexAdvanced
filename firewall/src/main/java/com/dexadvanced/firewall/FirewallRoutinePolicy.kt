@@ -23,6 +23,7 @@ object FirewallRoutinePolicy {
     const val EXTRA_ROUTINE_ACTION = "com.dexadvanced.firewall.extra.ACTION"
     const val EXTRA_ROUTINE_PHASE = "com.dexadvanced.firewall.extra.PHASE"
     const val EXTRA_PROFILE_ID = "com.dexadvanced.firewall.extra.PROFILE_ID"
+    const val EXTRA_DNS_KEY = "com.dexadvanced.firewall.extra.DNS_KEY"
     const val EXTRA_TOKEN = "com.dexadvanced.firewall.extra.TOKEN"
 
     const val SHORTCUT_PREFIX = "fw_"
@@ -31,6 +32,8 @@ object FirewallRoutinePolicy {
     const val SHORTCUT_PROFILE_PREFIX = "fw_profile_"
     const val SHORTCUT_PROFILE_ON_PREFIX = "fw_profile_on_"
     const val SHORTCUT_PROFILE_OFF_PREFIX = "fw_profile_off_"
+    const val SHORTCUT_DNS_ON_PREFIX = "fw_dns_on_"
+    const val SHORTCUT_DNS_OFF_PREFIX = "fw_dns_off_"
 
     /** Retired shortcut IDs from DEV4–DEV8 that must be purged on sync. */
     val LEGACY_SHORTCUT_IDS = setOf(
@@ -61,6 +64,12 @@ object FirewallRoutinePolicy {
     fun profileOffShortcutId(profileId: String): String =
         "$SHORTCUT_PROFILE_OFF_PREFIX$profileId"
 
+    fun dnsOnShortcutId(dnsKey: String): String =
+        "$SHORTCUT_DNS_ON_PREFIX$dnsKey"
+
+    fun dnsOffShortcutId(dnsKey: String): String =
+        "$SHORTCUT_DNS_OFF_PREFIX$dnsKey"
+
     fun isFirewallShortcutId(shortcutId: String?): Boolean =
         shortcutId != null && shortcutId.startsWith(SHORTCUT_PREFIX)
 
@@ -69,12 +78,14 @@ object FirewallRoutinePolicy {
             val action: RoutineActionType,
             val phase: RoutineEventPhase,
             val profileId: String? = null,
+            val dnsKey: String? = null,
         ) : ValidationResult()
 
         data class NeedsConfirmation(
             val action: RoutineActionType,
             val phase: RoutineEventPhase,
             val profileId: String? = null,
+            val dnsKey: String? = null,
             val reason: String,
         ) : ValidationResult()
 
@@ -95,6 +106,7 @@ object FirewallRoutinePolicy {
         profileId: String?,
         token: String?,
         store: FirewallStoreState,
+        dnsKey: String? = null,
     ): ValidationResult {
         if (intentAction != ACTION_ROUTINE) return ValidationResult.Rejected("wrong_action")
         val normalizedAction = routineActionKey?.trim().orEmpty()
@@ -108,17 +120,17 @@ object FirewallRoutinePolicy {
 
         val config = store.routineConfig
         if (!config.enabled) {
-            return ValidationResult.NeedsConfirmation(actionType, phase, profileId, "integration_disabled")
+            return ValidationResult.NeedsConfirmation(actionType, phase, profileId, dnsKey, "integration_disabled")
         }
         val expectedToken = config.shortcutToken
         if (expectedToken.isBlank() || token.isNullOrBlank() || !constantTimeEquals(expectedToken, token)) {
-            return ValidationResult.NeedsConfirmation(actionType, phase, profileId, "invalid_token")
+            return ValidationResult.NeedsConfirmation(actionType, phase, profileId, dnsKey, "invalid_token")
         }
 
         return when (actionType) {
             RoutineActionType.FIREWALL -> {
                 if (!config.allowFirewallShortcut) {
-                    ValidationResult.NeedsConfirmation(actionType, phase, null, "shortcut_disabled")
+                    ValidationResult.NeedsConfirmation(actionType, phase, null, null, "shortcut_disabled")
                 } else {
                     ValidationResult.Authorized(actionType, phase)
                 }
@@ -130,9 +142,26 @@ object FirewallRoutinePolicy {
                 val profileExists = store.profiles.any { it.id == pid }
                 if (!profileExists) return ValidationResult.Rejected("profile_not_found")
                 if (pid in config.disabledProfileIds) {
-                    ValidationResult.NeedsConfirmation(actionType, phase, pid, "profile_shortcut_disabled")
+                    ValidationResult.NeedsConfirmation(actionType, phase, pid, null, "profile_shortcut_disabled")
                 } else {
                     ValidationResult.Authorized(actionType, phase, pid)
+                }
+            }
+
+            RoutineActionType.DNS -> {
+                val key = dnsKey?.trim()?.lowercase().orEmpty()
+                if (!PrivateDnsPolicy.isValidShortcutKey(key)) {
+                    return ValidationResult.Rejected("invalid_dns_key")
+                }
+                val entry = config.dnsShortcuts.firstOrNull { it.key == key }
+                    ?: return ValidationResult.Rejected("dns_shortcut_not_found")
+                if (PrivateDnsPolicy.resolveConfig(entry.config) == null) {
+                    return ValidationResult.Rejected("invalid_dns_config")
+                }
+                if (!entry.enabled) {
+                    ValidationResult.NeedsConfirmation(actionType, phase, null, key, "dns_shortcut_disabled")
+                } else {
+                    ValidationResult.Authorized(actionType, phase, null, key)
                 }
             }
         }
@@ -257,6 +286,13 @@ object FirewallRoutinePolicy {
                     }
                 }
             }
+
+            RoutineActionType.DNS -> RoutineTransition(
+                nextStore = store,
+                changed = false,
+                needsReconcile = false,
+                summary = "dns_handled_independently",
+            )
         }
     }
 

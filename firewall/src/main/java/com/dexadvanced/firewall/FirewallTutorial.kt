@@ -11,13 +11,16 @@ import com.dexadvanced.bridge.TutorialStep
  */
 object FirewallTutorial {
     const val GUIDE_ID = FirewallController.MODULE_ID
-    const val GUIDE_VERSION = 4
+    const val GUIDE_VERSION = 5
 
     const val ANCHOR_HEADING = "firewall:heading"
     const val ANCHOR_STATUS = "firewall:status"
+    const val ANCHOR_DNS_ROW = "firewall:dns_row"
     const val ANCHOR_TAB_APPS = "firewall:tab_apps"
     const val ANCHOR_TAB_PROFILES = "firewall:tab_profiles"
+    const val ANCHOR_PROFILE_DNS = "firewall:profile_dns"
     const val ANCHOR_TAB_ROUTINES = "firewall:tab_routines"
+    const val ANCHOR_ROUTINES_DNS = "firewall:routines_dns"
     const val ANCHOR_SEARCH = "firewall:search"
     const val ANCHOR_APP_TOGGLE = "firewall:app_toggle"
     const val ANCHOR_TEMP_BLOCK = "firewall:temp_block"
@@ -45,6 +48,11 @@ object FirewallTutorial {
     const val STEP_PROFILE_EDIT_APPS = "fw_profile_edit_apps"
     const val STEP_MODES_ROUTINES = "fw_modes_routines"
 
+    // New DEV10 System Private DNS step IDs.
+    const val STEP_DNS_SELECT = "fw_dns_select"
+    const val STEP_DNS_RESTORE = "fw_dns_restore"
+    const val STEP_DNS_PROFILE_ROUTINE = "fw_dns_profile_routine"
+
     /**
      * Pure predicate determining whether a step applies to the current device capability state.
      * Hides mutation-specific steps when firmware is unsupported, and hides Modes & Routines step
@@ -54,6 +62,7 @@ object FirewallTutorial {
         stepId: String,
         supportState: FirewallSupportState,
         shortcutAvailable: Boolean = true,
+        dnsPermissionDenied: Boolean = false,
     ): Boolean {
         val explicitlyUnsupported = supportState == FirewallSupportState.COMMANDS_UNSUPPORTED ||
             supportState == FirewallSupportState.CHAIN_STATE_UNREADABLE ||
@@ -62,6 +71,8 @@ object FirewallTutorial {
         return when (stepId) {
             STEP_BLOCK_SWITCH, STEP_UNBLOCK, STEP_TEMP_BLOCK, STEP_TEMP_DURATION -> !explicitlyUnsupported
             STEP_MODES_ROUTINES -> shortcutAvailable
+            STEP_DNS_SELECT, STEP_DNS_RESTORE -> !dnsPermissionDenied
+            STEP_DNS_PROFILE_ROUTINE -> !dnsPermissionDenied
             else -> true
         }
     }
@@ -70,6 +81,9 @@ object FirewallTutorial {
         context: Context,
         supportStateProvider: () -> FirewallSupportState = { FirewallController.uiState.value.probe.supportState },
         shortcutAvailableProvider: () -> Boolean = { FirewallShortcuts.isAvailable(context) },
+        dnsPermissionDeniedProvider: () -> Boolean = {
+            FirewallController.uiState.value.dnsState.verificationState == PrivateDnsVerificationState.PERMISSION_DENIED
+        },
     ): TutorialGuide = TutorialGuide(
         id = GUIDE_ID,
         version = GUIDE_VERSION,
@@ -79,105 +93,126 @@ object FirewallTutorial {
                 title = R.string.fw_tour_intro_title,
                 description = R.string.fw_tour_intro_desc,
                 anchor = ANCHOR_HEADING,
-                applicable = { isStepApplicable(STEP_INTRO, supportStateProvider(), shortcutAvailableProvider()) },
+                applicable = { isStepApplicable(STEP_INTRO, supportStateProvider(), shortcutAvailableProvider(), dnsPermissionDeniedProvider()) },
             ),
             TutorialStep(
                 id = STEP_STATUS,
                 title = R.string.fw_tour_status_title,
                 description = R.string.fw_tour_status_desc,
                 anchor = ANCHOR_STATUS,
-                applicable = { isStepApplicable(STEP_STATUS, supportStateProvider(), shortcutAvailableProvider()) },
+                applicable = { isStepApplicable(STEP_STATUS, supportStateProvider(), shortcutAvailableProvider(), dnsPermissionDeniedProvider()) },
+            ),
+            TutorialStep(
+                id = STEP_DNS_SELECT,
+                title = R.string.fw_tour_dns_select_title,
+                description = R.string.fw_tour_dns_select_desc,
+                anchor = ANCHOR_DNS_ROW,
+                applicable = { isStepApplicable(STEP_DNS_SELECT, supportStateProvider(), shortcutAvailableProvider(), dnsPermissionDeniedProvider()) },
+            ),
+            TutorialStep(
+                id = STEP_DNS_RESTORE,
+                title = R.string.fw_tour_dns_restore_title,
+                description = R.string.fw_tour_dns_restore_desc,
+                anchor = ANCHOR_DNS_ROW,
+                applicable = { isStepApplicable(STEP_DNS_RESTORE, supportStateProvider(), shortcutAvailableProvider(), dnsPermissionDeniedProvider()) },
             ),
             TutorialStep(
                 id = STEP_PROFILE_SWITCH,
                 title = R.string.fw_tour_profile_switch_title,
                 description = R.string.fw_tour_profile_switch_desc,
                 anchor = ANCHOR_TAB_PROFILES,
-                applicable = { isStepApplicable(STEP_PROFILE_SWITCH, supportStateProvider(), shortcutAvailableProvider()) },
+                applicable = { isStepApplicable(STEP_PROFILE_SWITCH, supportStateProvider(), shortcutAvailableProvider(), dnsPermissionDeniedProvider()) },
             ),
             TutorialStep(
                 id = STEP_PROFILE_MANAGE,
                 title = R.string.fw_tour_profile_manage_title,
                 description = R.string.fw_tour_profile_manage_desc,
                 anchor = ANCHOR_TAB_PROFILES,
-                applicable = { isStepApplicable(STEP_PROFILE_MANAGE, supportStateProvider(), shortcutAvailableProvider()) },
+                applicable = { isStepApplicable(STEP_PROFILE_MANAGE, supportStateProvider(), shortcutAvailableProvider(), dnsPermissionDeniedProvider()) },
             ),
             TutorialStep(
                 id = STEP_PROFILE_EDIT_APPS,
                 title = R.string.fw_tour_profile_edit_title,
                 description = R.string.fw_tour_profile_edit_desc,
                 anchor = ANCHOR_TAB_PROFILES,
-                applicable = { isStepApplicable(STEP_PROFILE_EDIT_APPS, supportStateProvider(), shortcutAvailableProvider()) },
+                applicable = { isStepApplicable(STEP_PROFILE_EDIT_APPS, supportStateProvider(), shortcutAvailableProvider(), dnsPermissionDeniedProvider()) },
             ),
             TutorialStep(
                 id = STEP_MODES_ROUTINES,
                 title = R.string.fw_tour_routines_title,
                 description = R.string.fw_tour_routines_desc,
                 anchor = ANCHOR_TAB_ROUTINES,
-                applicable = { isStepApplicable(STEP_MODES_ROUTINES, supportStateProvider(), shortcutAvailableProvider()) },
+                applicable = { isStepApplicable(STEP_MODES_ROUTINES, supportStateProvider(), shortcutAvailableProvider(), dnsPermissionDeniedProvider()) },
+            ),
+            TutorialStep(
+                id = STEP_DNS_PROFILE_ROUTINE,
+                title = R.string.fw_tour_dns_profile_routine_title,
+                description = R.string.fw_tour_dns_profile_routine_desc,
+                anchor = ANCHOR_TAB_PROFILES,
+                applicable = { isStepApplicable(STEP_DNS_PROFILE_ROUTINE, supportStateProvider(), shortcutAvailableProvider(), dnsPermissionDeniedProvider()) },
             ),
             TutorialStep(
                 id = STEP_SEARCH,
                 title = R.string.fw_tour_search_title,
                 description = R.string.fw_tour_search_desc,
                 anchor = ANCHOR_SEARCH,
-                applicable = { isStepApplicable(STEP_SEARCH, supportStateProvider(), shortcutAvailableProvider()) },
+                applicable = { isStepApplicable(STEP_SEARCH, supportStateProvider(), shortcutAvailableProvider(), dnsPermissionDeniedProvider()) },
             ),
             TutorialStep(
                 id = STEP_FILTERS,
                 title = R.string.fw_tour_filters_title,
                 description = R.string.fw_tour_filters_desc,
                 anchor = ANCHOR_FILTERS,
-                applicable = { isStepApplicable(STEP_FILTERS, supportStateProvider(), shortcutAvailableProvider()) },
+                applicable = { isStepApplicable(STEP_FILTERS, supportStateProvider(), shortcutAvailableProvider(), dnsPermissionDeniedProvider()) },
             ),
             TutorialStep(
                 id = STEP_BLOCK_SWITCH,
                 title = R.string.fw_tour_block_title,
                 description = R.string.fw_tour_block_desc,
                 anchor = ANCHOR_APP_TOGGLE,
-                applicable = { isStepApplicable(STEP_BLOCK_SWITCH, supportStateProvider(), shortcutAvailableProvider()) },
+                applicable = { isStepApplicable(STEP_BLOCK_SWITCH, supportStateProvider(), shortcutAvailableProvider(), dnsPermissionDeniedProvider()) },
             ),
             TutorialStep(
                 id = STEP_TEMP_BLOCK,
                 title = R.string.fw_tour_temp_block_title,
                 description = R.string.fw_tour_temp_block_desc,
                 anchor = ANCHOR_TEMP_BLOCK,
-                applicable = { isStepApplicable(STEP_TEMP_BLOCK, supportStateProvider(), shortcutAvailableProvider()) },
+                applicable = { isStepApplicable(STEP_TEMP_BLOCK, supportStateProvider(), shortcutAvailableProvider(), dnsPermissionDeniedProvider()) },
             ),
             TutorialStep(
                 id = STEP_TEMP_DURATION,
                 title = R.string.fw_tour_temp_duration_title,
                 description = R.string.fw_tour_temp_duration_desc,
                 anchor = ANCHOR_TEMP_BLOCK,
-                applicable = { isStepApplicable(STEP_TEMP_DURATION, supportStateProvider(), shortcutAvailableProvider()) },
+                applicable = { isStepApplicable(STEP_TEMP_DURATION, supportStateProvider(), shortcutAvailableProvider(), dnsPermissionDeniedProvider()) },
             ),
             TutorialStep(
                 id = STEP_STATE_BADGE,
                 title = R.string.fw_tour_state_title,
                 description = R.string.fw_tour_state_desc,
                 anchor = ANCHOR_APP_STATE,
-                applicable = { isStepApplicable(STEP_STATE_BADGE, supportStateProvider(), shortcutAvailableProvider()) },
+                applicable = { isStepApplicable(STEP_STATE_BADGE, supportStateProvider(), shortcutAvailableProvider(), dnsPermissionDeniedProvider()) },
             ),
             TutorialStep(
                 id = STEP_REFRESH,
                 title = R.string.fw_tour_refresh_title,
                 description = R.string.fw_tour_refresh_desc,
                 anchor = ANCHOR_REFRESH,
-                applicable = { isStepApplicable(STEP_REFRESH, supportStateProvider(), shortcutAvailableProvider()) },
+                applicable = { isStepApplicable(STEP_REFRESH, supportStateProvider(), shortcutAvailableProvider(), dnsPermissionDeniedProvider()) },
             ),
             TutorialStep(
                 id = STEP_UNBLOCK,
                 title = R.string.fw_tour_unblock_title,
                 description = R.string.fw_tour_unblock_desc,
                 anchor = ANCHOR_TAB_APPS,
-                applicable = { isStepApplicable(STEP_UNBLOCK, supportStateProvider(), shortcutAvailableProvider()) },
+                applicable = { isStepApplicable(STEP_UNBLOCK, supportStateProvider(), shortcutAvailableProvider(), dnsPermissionDeniedProvider()) },
             ),
             TutorialStep(
                 id = STEP_RESTORE,
                 title = R.string.fw_tour_restore_title,
                 description = R.string.fw_tour_restore_desc,
                 anchor = ANCHOR_RESTORE,
-                applicable = { isStepApplicable(STEP_RESTORE, supportStateProvider(), shortcutAvailableProvider()) },
+                applicable = { isStepApplicable(STEP_RESTORE, supportStateProvider(), shortcutAvailableProvider(), dnsPermissionDeniedProvider()) },
             ),
         ),
     )

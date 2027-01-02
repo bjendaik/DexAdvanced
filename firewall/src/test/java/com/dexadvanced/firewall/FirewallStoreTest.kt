@@ -167,7 +167,7 @@ class FirewallStoreTest {
 
         val migrated = FirewallStore.decode(v2Json)
         assertFalse(migrated.corrupted)
-        assertEquals(4, migrated.schemaVersion)
+        assertEquals(5, migrated.schemaVersion)
         assertEquals(setOf(10234), migrated.ownedRules[10234]?.allOwnedUids)
         assertEquals(10234, migrated.ownedRules[10234]?.effectiveAppId)
         // Sibling 15010234 from Secure Folder is NOT auto-claimed on migration.
@@ -190,7 +190,7 @@ class FirewallStoreTest {
     }
 
     @Test
-    fun decode_migratesDev7V3ToDev8V4PreservingMultiUidRulesProfilesAndToken() {
+    fun decode_migratesDev7V3ToDev10V5PreservingMultiUidRulesProfilesAndToken() {
         val v3Json = """
             {
               "schemaVersion": 3,
@@ -236,18 +236,73 @@ class FirewallStoreTest {
 
         val migrated = FirewallStore.decode(v3Json)
         assertFalse(migrated.corrupted)
-        assertEquals(4, migrated.schemaVersion)
+        assertEquals(5, migrated.schemaVersion)
         assertEquals(setOf(10234, 15010234), migrated.ownedRules[10234]?.allOwnedUids)
         assertEquals(setOf(10234), migrated.manualBlockedUids)
         assertEquals(1, migrated.profiles.size)
         assertEquals("prof-work", migrated.profiles[0].id)
+        assertNull(migrated.profiles[0].dnsConfig)
         assertTrue(migrated.routineConfig.enabled)
         assertEquals("legacy-tok-99", migrated.routineConfig.shortcutToken)
         assertTrue(migrated.routineConfig.allowFirewallShortcut)
         assertTrue(migrated.routineConfig.disabledProfileIds.isEmpty())
+        assertTrue(migrated.routineConfig.dnsShortcuts.isEmpty())
+        assertFalse(migrated.dnsJournal.owned)
         assertFalse(migrated.firewallRoutineActive)
         assertTrue(migrated.activeProfileRoutineStack.isEmpty())
         assertFalse(migrated.routinePendingReconcile)
+    }
+
+    @Test
+    fun encodeDecode_roundTripsProfileDnsDnsShortcutsAndDnsJournal() {
+        val state = FirewallStoreState(
+            profiles = listOf(
+                FirewallProfile(
+                    id = "p-game",
+                    name = "Game",
+                    blockedPackages = setOf("com.chat"),
+                    dnsConfig = PrivateDnsConfig(PrivateDnsPreset.CLOUDFLARE),
+                ),
+                FirewallProfile(
+                    id = "p-keep",
+                    name = "Default DNS",
+                    blockedPackages = setOf("com.social"),
+                    dnsConfig = null,
+                ),
+            ),
+            routineConfig = RoutineIntegrationConfig(
+                enabled = true,
+                shortcutToken = "tok-v5",
+                dnsShortcuts = listOf(
+                    DnsShortcutEntry("cloudflare", PrivateDnsConfig(PrivateDnsPreset.CLOUDFLARE), enabled = true),
+                    DnsShortcutEntry("nextdns", PrivateDnsConfig(PrivateDnsPreset.NEXTDNS, "abc123.dns.nextdns.io"), enabled = false),
+                ),
+            ),
+            dnsJournal = PrivateDnsJournal(
+                owned = true,
+                previousMode = "opportunistic",
+                previousSpecifier = null,
+                appliedMode = "hostname",
+                appliedSpecifier = "one.one.one.one",
+                ownerStack = listOf(PrivateDnsLease("profile:p-game", "hostname", "one.one.one.one")),
+                pendingRestore = true,
+                externalConflictDetected = false,
+                updatedAtMs = 1_700_000_010_000L,
+            ),
+        )
+        val decoded = FirewallStore.decode(FirewallStore.encode(state).toString())
+        assertFalse(decoded.corrupted)
+        assertEquals(5, decoded.schemaVersion)
+        assertEquals(PrivateDnsPreset.CLOUDFLARE, decoded.profiles[0].dnsConfig?.preset)
+        assertNull(decoded.profiles[1].dnsConfig)
+        assertEquals(2, decoded.routineConfig.dnsShortcuts.size)
+        assertTrue(decoded.routineConfig.dnsShortcuts[0].enabled)
+        assertEquals("abc123.dns.nextdns.io", decoded.routineConfig.dnsShortcuts[1].config.customHostname)
+        assertTrue(decoded.dnsJournal.owned)
+        assertEquals("opportunistic", decoded.dnsJournal.previousMode)
+        assertEquals("one.one.one.one", decoded.dnsJournal.appliedSpecifier)
+        assertTrue(decoded.dnsJournal.pendingRestore)
+        assertEquals(1, decoded.dnsJournal.ownerStack.size)
     }
 
     @Test

@@ -102,26 +102,65 @@ object FirewallStore {
 
         val profilesArray = JSONArray()
         state.profiles.take(FirewallStoreState.MAX_PROFILES).forEach { profile ->
-            profilesArray.put(
-                JSONObject()
-                    .put("id", profile.id)
-                    .put("name", profile.name)
-                    .put("blockedPackages", JSONArray().apply {
-                        profile.blockedPackages.sorted().forEach { put(it) }
-                    })
-                    .put("createdAtMs", profile.createdAtMs)
-                    .put("updatedAtMs", profile.updatedAtMs),
-            )
+            val pObj = JSONObject()
+                .put("id", profile.id)
+                .put("name", profile.name)
+                .put("blockedPackages", JSONArray().apply {
+                    profile.blockedPackages.sorted().forEach { put(it) }
+                })
+                .put("createdAtMs", profile.createdAtMs)
+                .put("updatedAtMs", profile.updatedAtMs)
+            profile.dnsConfig?.let { dc ->
+                pObj.put(
+                    "dnsConfig",
+                    JSONObject()
+                        .put("preset", dc.preset.key)
+                        .put("customHostname", dc.customHostname),
+                )
+            }
+            profilesArray.put(pObj)
         }
 
         val rc = state.routineConfig
+        val dnsShortcutsArr = JSONArray()
+        rc.dnsShortcuts.take(PrivateDnsPolicy.MAX_DNS_SHORTCUT_ENTRIES).forEach { entry ->
+            dnsShortcutsArr.put(
+                JSONObject()
+                    .put("key", entry.key)
+                    .put("enabled", entry.enabled)
+                    .put("preset", entry.config.preset.key)
+                    .put("customHostname", entry.config.customHostname),
+            )
+        }
         val routineObj = JSONObject()
             .put("enabled", rc.enabled)
             .put("allowFirewallShortcut", rc.allowFirewallShortcut)
             .put("disabledProfileIds", JSONArray().apply { rc.disabledProfileIds.sorted().forEach { put(it) } })
+            .put("dnsShortcuts", dnsShortcutsArr)
             .put("shortcutToken", rc.shortcutToken)
             .put("lastActionSummary", rc.lastActionSummary)
             .put("lastActionAtMs", rc.lastActionAtMs)
+
+        val dj = state.dnsJournal
+        val dnsLeasesArr = JSONArray()
+        dj.ownerStack.forEach { lease ->
+            dnsLeasesArr.put(
+                JSONObject()
+                    .put("ownerKey", lease.ownerKey)
+                    .put("mode", lease.mode)
+                    .put("specifier", lease.specifier ?: JSONObject.NULL),
+            )
+        }
+        val dnsJournalObj = JSONObject()
+            .put("owned", dj.owned)
+            .put("previousMode", dj.previousMode ?: JSONObject.NULL)
+            .put("previousSpecifier", dj.previousSpecifier ?: JSONObject.NULL)
+            .put("appliedMode", dj.appliedMode ?: JSONObject.NULL)
+            .put("appliedSpecifier", dj.appliedSpecifier ?: JSONObject.NULL)
+            .put("ownerStack", dnsLeasesArr)
+            .put("pendingRestore", dj.pendingRestore)
+            .put("externalConflictDetected", dj.externalConflictDetected)
+            .put("updatedAtMs", dj.updatedAtMs)
 
         val eventsArray = JSONArray()
         state.events.take(FirewallStoreState.MAX_EVENTS).forEach { ev ->
@@ -155,6 +194,7 @@ object FirewallStore {
             .put("preRoutinePaused", state.preRoutinePaused)
             .put("routinePendingReconcile", state.routinePendingReconcile)
             .put("routineConfig", routineObj)
+            .put("dnsJournal", dnsJournalObj)
             .put("events", eventsArray)
     }
 
@@ -273,11 +313,23 @@ object FirewallStore {
                             if (FirewallCommandParser.isValidPackageName(p)) pkgSet.add(p)
                         }
                     }
+                    val dnsObj = o.optJSONObject("dnsConfig")
+                    val dnsConfig = dnsObj?.let { d ->
+                        val preset = PrivateDnsPreset.fromKey(d.optString("preset", ""))
+                        val customHost = d.optString("customHostname", "").trim().lowercase()
+                        if (preset != null) {
+                            val candidate = PrivateDnsConfig(preset, customHost)
+                            if (PrivateDnsPolicy.resolveConfig(candidate) != null) candidate else null
+                        } else {
+                            null
+                        }
+                    }
                     profilesList.add(
                         FirewallProfile(
                             id = pid,
                             name = name,
                             blockedPackages = pkgSet,
+                            dnsConfig = dnsConfig,
                             createdAtMs = o.optLong("createdAtMs", 0L),
                             updatedAtMs = o.optLong("updatedAtMs", 0L),
                         ),
@@ -308,16 +360,81 @@ object FirewallStore {
                         }
                     }
                 }
+                val dnsShortcutsList = mutableListOf<DnsShortcutEntry>()
+                val seenDnsKeys = HashSet<String>()
+                val dnsArr = routineObj.optJSONArray("dnsShortcuts")
+                if (dnsArr != null) {
+                    val dLimit = minOf(dnsArr.length(), PrivateDnsPolicy.MAX_DNS_SHORTCUT_ENTRIES)
+                    for (i in 0 until dLimit) {
+                        val dObj = dnsArr.optJSONObject(i) ?: continue
+                        val key = dObj.optString("key", "").trim().lowercase()
+                        val preset = PrivateDnsPreset.fromKey(dObj.optString("preset", ""))
+                        val customHost = dObj.optString("customHostname", "").trim().lowercase()
+                        if (!PrivateDnsPolicy.isValidShortcutKey(key) || preset == null || !seenDnsKeys.add(key)) continue
+                        val cfg = PrivateDnsConfig(preset, customHost)
+                        if (PrivateDnsPolicy.resolveConfig(cfg) == null) continue
+                        dnsShortcutsList.add(
+                            DnsShortcutEntry(
+                                key = key,
+                                config = cfg,
+                                enabled = dObj.optBoolean("enabled", false),
+                            ),
+                        )
+                    }
+                }
                 RoutineIntegrationConfig(
                     enabled = routineObj.optBoolean("enabled", false),
                     allowFirewallShortcut = routineObj.optBoolean("allowFirewallShortcut", true),
                     disabledProfileIds = disabledIds,
+                    dnsShortcuts = dnsShortcutsList,
                     shortcutToken = routineObj.optString("shortcutToken", "").trim(),
                     lastActionSummary = routineObj.optString("lastActionSummary", "").trim(),
                     lastActionAtMs = routineObj.optLong("lastActionAtMs", 0L),
                 )
             } else {
                 RoutineIntegrationConfig()
+            }
+
+            val dnsJournalObj = root.optJSONObject("dnsJournal")
+            val dnsJournal = if (dnsJournalObj != null) {
+                val leases = mutableListOf<PrivateDnsLease>()
+                val lArr = dnsJournalObj.optJSONArray("ownerStack")
+                if (lArr != null) {
+                    for (i in 0 until lArr.length()) {
+                        val lObj = lArr.optJSONObject(i) ?: continue
+                        val ownerKey = lObj.optString("ownerKey", "").trim()
+                        val mode = PrivateDnsPolicy.parsePrivateDnsMode(
+                            if (lObj.isNull("mode")) null else lObj.optString("mode", ""),
+                        )
+                        val spec = PrivateDnsPolicy.parsePrivateDnsSpecifier(
+                            if (lObj.isNull("specifier")) null else lObj.optString("specifier", ""),
+                        )
+                        if (ownerKey.isNotEmpty() && mode != null) {
+                            leases.add(PrivateDnsLease(ownerKey, mode, spec))
+                        }
+                    }
+                }
+                PrivateDnsJournal(
+                    owned = dnsJournalObj.optBoolean("owned", false),
+                    previousMode = PrivateDnsPolicy.parsePrivateDnsMode(
+                        if (dnsJournalObj.isNull("previousMode")) null else dnsJournalObj.optString("previousMode", ""),
+                    ),
+                    previousSpecifier = PrivateDnsPolicy.parsePrivateDnsSpecifier(
+                        if (dnsJournalObj.isNull("previousSpecifier")) null else dnsJournalObj.optString("previousSpecifier", ""),
+                    ),
+                    appliedMode = PrivateDnsPolicy.parsePrivateDnsMode(
+                        if (dnsJournalObj.isNull("appliedMode")) null else dnsJournalObj.optString("appliedMode", ""),
+                    ),
+                    appliedSpecifier = PrivateDnsPolicy.parsePrivateDnsSpecifier(
+                        if (dnsJournalObj.isNull("appliedSpecifier")) null else dnsJournalObj.optString("appliedSpecifier", ""),
+                    ),
+                    ownerStack = leases,
+                    pendingRestore = dnsJournalObj.optBoolean("pendingRestore", false),
+                    externalConflictDetected = dnsJournalObj.optBoolean("externalConflictDetected", false),
+                    updatedAtMs = dnsJournalObj.optLong("updatedAtMs", 0L),
+                )
+            } else {
+                PrivateDnsJournal()
             }
 
             val routineStack = mutableListOf<String>()
@@ -374,6 +491,7 @@ object FirewallStore {
                 preRoutinePaused = root.optBoolean("preRoutinePaused", false),
                 routinePendingReconcile = root.optBoolean("routinePendingReconcile", false),
                 routineConfig = routineConfig,
+                dnsJournal = dnsJournal,
                 events = eventsList,
                 corrupted = false,
             )

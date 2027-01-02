@@ -236,6 +236,10 @@ object FirewallController {
                 latestProbe = runProbeLocked(app, store)
             }
 
+            // Refresh System Private DNS state & handle pending restore or external edits.
+            val dnsSnapshot = refreshPrivateDnsLocked(app, store)
+            store = FirewallStore.load(app)
+
             val refreshedApps = apps.map { recomputeAppState(it, latestProbe, store, app.packageName, nowElapsed, nowWall) }
                 .sortedWith(appComparator())
             val shortcutAvail = FirewallShortcuts.isAvailable(app)
@@ -246,6 +250,7 @@ object FirewallController {
                     probe = latestProbe,
                     apps = refreshedApps,
                     store = store,
+                    dnsState = dnsSnapshot,
                     bootResetDetected = bootReset,
                     shortcutAvailable = shortcutAvail,
                     publishedShortcutCount = syncStatus.publishedCount,
@@ -586,10 +591,16 @@ object FirewallController {
     // Profile Management (Diff-Based Switching)
     // -------------------------------------------------------------------------
 
-    fun createProfile(context: Context, rawName: String, blockedPackages: Set<String>): Result<FirewallProfile> {
+    fun createProfile(
+        context: Context,
+        rawName: String,
+        blockedPackages: Set<String>,
+        dnsConfig: PrivateDnsConfig? = null,
+    ): Result<FirewallProfile> {
         val app = context.applicationContext ?: context
         val name = FirewallRulePolicy.sanitizeProfileName(rawName)
         if (name.isEmpty()) return Result.failure(IllegalArgumentException("empty_name"))
+        val safeDns = dnsConfig?.takeIf { PrivateDnsPolicy.resolveConfig(it) != null }
         val current = FirewallStore.load(app)
         if (current.profiles.size >= FirewallStoreState.MAX_PROFILES) {
             return Result.failure(IllegalStateException("max_profiles"))
@@ -600,11 +611,12 @@ object FirewallController {
             id = UUID.randomUUID().toString(),
             name = name,
             blockedPackages = safePkgs,
+            dnsConfig = safeDns,
             createdAtMs = now,
             updatedAtMs = now,
         )
         val updated = current.copy(profiles = current.profiles + profile).withEvent(
-            FirewallAuditEvent(now, "PROFILE_CREATE", profile.name, -1, "OK", "apps=${safePkgs.size}"),
+            FirewallAuditEvent(now, "PROFILE_CREATE", profile.name, -1, "OK", "apps=${safePkgs.size},dns=${safeDns?.preset?.key ?: "keep"}"),
         )
         FirewallStore.save(app, updated)
         val avail = FirewallShortcuts.isAvailable(app)
@@ -669,6 +681,37 @@ object FirewallController {
             }
         }
 
+    suspend fun updateProfileDns(context: Context, profileId: String, dnsConfig: PrivateDnsConfig?): ToggleOutcome =
+        opMutex.withLock {
+            val app = context.applicationContext ?: context
+            if (dnsConfig != null && PrivateDnsPolicy.resolveConfig(dnsConfig) == null) {
+                return@withLock ToggleOutcome(false, "invalid_dns_hostname")
+            }
+            var store = FirewallStore.load(app)
+            val target = store.profiles.firstOrNull { it.id == profileId }
+                ?: return@withLock ToggleOutcome(false, "profile_not_found")
+            val now = System.currentTimeMillis()
+            store = store.copy(
+                profiles = store.profiles.map {
+                    if (it.id == profileId) it.copy(dnsConfig = dnsConfig, updatedAtMs = now) else it
+                },
+            ).withEvent(
+                FirewallAuditEvent(now, "PROFILE_DNS_SET", target.name, -1, "OK", dnsConfig?.preset?.key ?: "keep"),
+            )
+            FirewallStore.save(app, store)
+            _uiState.update { it.copy(store = store) }
+            if (store.activeProfileId == profileId && !store.pausedByRoutine) {
+                val ownerKey = PrivateDnsPolicy.profileOwnerKey(profileId)
+                if (dnsConfig != null) {
+                    applyDnsLeaseLocked(app, ownerKey, dnsConfig)
+                } else {
+                    releaseDnsLeaseLocked(app, ownerKey)
+                }
+            } else {
+                ToggleOutcome(true, "saved_inactive")
+            }
+        }
+
     fun duplicateProfile(context: Context, profileId: String): Result<FirewallProfile> {
         val app = context.applicationContext ?: context
         val current = FirewallStore.load(app)
@@ -678,7 +721,7 @@ object FirewallController {
             return Result.failure(IllegalStateException("max_profiles"))
         }
         val copyName = FirewallRulePolicy.sanitizeProfileName("${source.name} (2)")
-        return createProfile(app, copyName, source.blockedPackages)
+        return createProfile(app, copyName, source.blockedPackages, source.dnsConfig)
     }
 
     suspend fun deleteProfile(context: Context, profileId: String): DiffApplyOutcome = opMutex.withLock {
@@ -707,6 +750,11 @@ object FirewallController {
         val avail = FirewallShortcuts.isAvailable(app)
         val syncStatus = if (avail) FirewallShortcuts.sync(app, store) else ShortcutSyncStatus()
         FirewallStore.save(app, store)
+
+        if (wasActive || store.dnsJournal.ownerStack.any { it.ownerKey == PrivateDnsPolicy.profileOwnerKey(profileId) }) {
+            releaseDnsLeaseLocked(app, PrivateDnsPolicy.profileOwnerKey(profileId))
+            store = FirewallStore.load(app)
+        }
 
         return@withLock if (wasActive) {
             val outcome = reconcileActiveStateLocked(app, store, "PROFILE_DELETE")
@@ -749,7 +797,8 @@ object FirewallController {
         if (profileId != null && store.profiles.none { it.id == profileId }) {
             return DiffApplyOutcome(false, 0, 0, 1, "profile_not_found")
         }
-        val prevId = if (store.activeProfileId != profileId) store.activeProfileId else store.previousProfileId
+        val oldActiveId = store.activeProfileId
+        val prevId = if (oldActiveId != profileId) oldActiveId else store.previousProfileId
         store = store.copy(
             previousProfileId = prevId,
             activeProfileId = profileId,
@@ -762,6 +811,16 @@ object FirewallController {
         FirewallStore.save(app, store)
         val label = if (byRoutine) "ROUTINE_PROFILE" else "PROFILE_APPLY"
         val outcome = reconcileActiveStateLocked(app, store, label)
+        // Reconcile profile Private DNS lease independently so "No change" profiles never touch DNS.
+        if (oldActiveId != profileId) {
+            val newProfileDns = profileId?.let { id -> store.profiles.firstOrNull { it.id == id }?.dnsConfig }
+            if (newProfileDns != null && profileId != null) {
+                applyDnsLeaseLocked(app, PrivateDnsPolicy.profileOwnerKey(profileId), newProfileDns)
+            }
+            if (oldActiveId != null) {
+                releaseDnsLeaseLocked(app, PrivateDnsPolicy.profileOwnerKey(oldActiveId))
+            }
+        }
         if (byRoutine) {
             recordLastRoutineSummary(app, "${profileId ?: "default"}:${if (outcome.success) "OK" else "PARTIAL"}")
         }
@@ -904,6 +963,31 @@ object FirewallController {
         }
     }
 
+    fun upsertDnsShortcut(
+        context: Context,
+        preset: PrivateDnsPreset,
+        customHostname: String,
+        enabled: Boolean,
+    ): Result<Unit> {
+        val app = context.applicationContext ?: context
+        val key = preset.key
+        val candidate = PrivateDnsConfig(preset, customHostname.trim().lowercase())
+        if (enabled && PrivateDnsPolicy.resolveConfig(candidate) == null) {
+            return Result.failure(IllegalArgumentException("invalid_dns_hostname"))
+        }
+        updateRoutineConfig(app) { cfg ->
+            val filtered = cfg.dnsShortcuts.filterNot { it.key == key }
+            val nextList = if (!enabled && customHostname.isBlank() && !preset.requiresCustomHost) {
+                filtered
+            } else {
+                (filtered + DnsShortcutEntry(key = key, config = candidate, enabled = enabled))
+                    .take(PrivateDnsPolicy.MAX_DNS_SHORTCUT_ENTRIES)
+            }
+            cfg.copy(dnsShortcuts = nextList)
+        }
+        return Result.success(Unit)
+    }
+
     /**
      * Validates an incoming Intent strictly inside `FirewallFeatureEntry.handlesIntent(intent)`.
      * Returns true ONLY for Firewall routine Intents so Base routes to the Firewall page.
@@ -913,11 +997,12 @@ object FirewallController {
         val actionKey = intent.getStringExtra(FirewallRoutinePolicy.EXTRA_ROUTINE_ACTION)
         val phaseKey = intent.getStringExtra(FirewallRoutinePolicy.EXTRA_ROUTINE_PHASE)
         val profileId = intent.getStringExtra(FirewallRoutinePolicy.EXTRA_PROFILE_ID)
+        val dnsKey = intent.getStringExtra(FirewallRoutinePolicy.EXTRA_DNS_KEY)
         val token = intent.getStringExtra(FirewallRoutinePolicy.EXTRA_TOKEN)
 
         val now = System.currentTimeMillis()
         // Include phaseKey so an explicit STOP immediately after START is NOT suppressed as a duplicate.
-        val dedupeKey = "${actionKey.orEmpty()}:${phaseKey.orEmpty()}:${profileId.orEmpty()}"
+        val dedupeKey = "${actionKey.orEmpty()}:${phaseKey.orEmpty()}:${profileId.orEmpty()}:${dnsKey.orEmpty()}"
         if (FirewallRoutinePolicy.isDuplicateTrigger(lastRoutineKey, lastRoutineAtMs, dedupeKey, now)) {
             return true
         }
@@ -926,7 +1011,17 @@ object FirewallController {
 
         val app = context.applicationContext ?: context
         val store = FirewallStore.load(app)
-        when (val result = FirewallRoutinePolicy.validateRequest(intent.action, actionKey, phaseKey, profileId, token, store)) {
+        when (
+            val result = FirewallRoutinePolicy.validateRequest(
+                intentAction = intent.action,
+                routineActionKey = actionKey,
+                phaseKey = phaseKey,
+                profileId = profileId,
+                token = token,
+                store = store,
+                dnsKey = dnsKey,
+            )
+        ) {
             is FirewallRoutinePolicy.ValidationResult.Authorized -> {
                 pendingAuthorizedRoutine = result
                 scope.launch { executePendingRoutineIfAny(app) }
@@ -938,6 +1033,7 @@ object FirewallController {
                             actionType = result.action,
                             phase = result.phase,
                             profileId = result.profileId,
+                            dnsKey = result.dnsKey,
                             reason = result.reason,
                         ),
                     )
@@ -945,7 +1041,7 @@ object FirewallController {
             }
             is FirewallRoutinePolicy.ValidationResult.Rejected -> {
                 val updated = store.withEvent(
-                    FirewallAuditEvent(now, "ROUTINE_REJECTED", profileId.orEmpty(), -1, "DENIED", result.reason),
+                    FirewallAuditEvent(now, "ROUTINE_REJECTED", profileId ?: dnsKey.orEmpty(), -1, "DENIED", result.reason),
                 )
                 FirewallStore.save(app, updated)
                 _uiState.update { it.copy(store = updated, lastMessage = "routine_rejected:${result.reason}") }
@@ -957,7 +1053,7 @@ object FirewallController {
     suspend fun confirmPendingRoutine(context: Context): String {
         val pending = _uiState.value.pendingRoutineConfirmation ?: return "none"
         _uiState.update { it.copy(pendingRoutineConfirmation = null) }
-        return executeRoutineAction(context, pending.actionType, pending.phase, pending.profileId)
+        return executeRoutineAction(context, pending.actionType, pending.phase, pending.profileId, pending.dnsKey)
     }
 
     fun dismissPendingRoutine() {
@@ -967,7 +1063,7 @@ object FirewallController {
     private suspend fun executePendingRoutineIfAny(app: Context) {
         val pending = pendingAuthorizedRoutine ?: return
         pendingAuthorizedRoutine = null
-        executeRoutineAction(app, pending.action, pending.phase, pending.profileId)
+        executeRoutineAction(app, pending.action, pending.phase, pending.profileId, pending.dnsKey)
     }
 
     private suspend fun executeRoutineAction(
@@ -975,10 +1071,30 @@ object FirewallController {
         action: RoutineActionType,
         phase: RoutineEventPhase,
         profileId: String?,
+        dnsKey: String? = null,
     ): String = opMutex.withLock {
         val app = context.applicationContext ?: context
         val now = System.currentTimeMillis()
         val current = FirewallStore.load(app)
+
+        if (action == RoutineActionType.DNS) {
+            val key = dnsKey?.trim()?.lowercase().orEmpty()
+            val entry = current.routineConfig.dnsShortcuts.firstOrNull { it.key == key }
+            if (entry == null) {
+                recordLastRoutineSummary(app, "dns_shortcut_not_found")
+                return@withLock "dns_shortcut_not_found"
+            }
+            val ownerKey = PrivateDnsPolicy.routineOwnerKey(key)
+            val outcome = if (phase == RoutineEventPhase.START) {
+                applyDnsLeaseLocked(app, ownerKey, entry.config)
+            } else {
+                releaseDnsLeaseLocked(app, ownerKey)
+            }
+            val summary = "dns_${phase.key}:$key:${if (outcome.success) "OK" else outcome.detail}"
+            recordLastRoutineSummary(app, summary)
+            return@withLock outcome.detail
+        }
+
         val transition = FirewallRoutinePolicy.applyRoutineEvent(current, action, phase, profileId)
         if (!transition.changed) {
             recordLastRoutineSummary(app, transition.summary)
@@ -1006,6 +1122,16 @@ object FirewallController {
         val reasonLabel = "ROUTINE_${action.name}_${phase.name}"
         FirewallStore.save(app, transition.nextStore.copy(routinePendingReconcile = true))
         val out = reconcileActiveStateLocked(app, transition.nextStore, reasonLabel)
+        // Profile routine START/STOP manages its own Private DNS lease; Firewall ON/OFF never alters DNS.
+        if (action == RoutineActionType.PROFILE && !profileId.isNullOrBlank()) {
+            val ownerKey = PrivateDnsPolicy.profileOwnerKey(profileId)
+            val profDns = transition.nextStore.profiles.firstOrNull { it.id == profileId }?.dnsConfig
+            if (phase == RoutineEventPhase.START && profDns != null) {
+                applyDnsLeaseLocked(app, ownerKey, profDns)
+            } else if (phase == RoutineEventPhase.STOP) {
+                releaseDnsLeaseLocked(app, ownerKey)
+            }
+        }
         val latest = FirewallStore.load(app)
         val finalStore = latest.copy(routinePendingReconcile = !out.success)
         FirewallStore.save(app, finalStore)
@@ -1189,6 +1315,7 @@ object FirewallController {
         val app = context.applicationContext ?: context
         tickerJob?.cancel()
         val outcome = restoreAllOwnedRulesLocked(app, reason = "module_removal")
+        restoreOwnedDnsBeforeRemovalLocked(app)
         FirewallShortcuts.removeAllFirewallShortcuts(app)
         FirewallClient.disconnect()
         if (!outcome.success) {
@@ -1200,7 +1327,7 @@ object FirewallController {
         val app = context.applicationContext ?: context
         tickerJob?.cancel()
         val outcome = restoreAllOwnedRulesLocked(app, reason = "module_update")
-        // Keep user profiles and Modes & Routines shortcuts across normal OTA module updates!
+        // Keep user profiles, Modes & Routines shortcuts, and Private DNS config/journal across OTA updates.
         FirewallClient.disconnect()
         if (!outcome.success) {
             throw IllegalStateException("Firewall rules could not be restored before update: ${outcome.message}")
@@ -1216,7 +1343,7 @@ object FirewallController {
         val app = context.applicationContext ?: context
         val decoded = FirewallStore.decode(data.toString())
         if (!decoded.corrupted) {
-            // Preserve profiles & routine preferences; never auto-block on backup restore!
+            // Preserve profiles & routine preferences; never auto-block or overwrite active DNS on backup restore!
             val safe = decoded.copy(
                 ownedRules = emptyMap(),
                 manualBlockedUids = emptySet(),
@@ -1230,6 +1357,7 @@ object FirewallController {
                 preRoutineProfileId = null,
                 preRoutinePaused = false,
                 routinePendingReconcile = false,
+                dnsJournal = PrivateDnsJournal(),
             )
             FirewallStore.save(app, safe)
             val avail = FirewallShortcuts.isAvailable(app)
@@ -1246,6 +1374,245 @@ object FirewallController {
     }
 
     // -------------------------------------------------------------------------
+    // System Private DNS Management (Shizuku UID 2000, independent journal)
+    // -------------------------------------------------------------------------
+
+    suspend fun applyManualDns(context: Context, config: PrivateDnsConfig): ToggleOutcome = opMutex.withLock {
+        val app = context.applicationContext ?: context
+        applyDnsLeaseLocked(app, PrivateDnsPolicy.OWNER_MANUAL, config)
+    }
+
+    suspend fun restorePreviousDns(context: Context): ToggleOutcome = opMutex.withLock {
+        val app = context.applicationContext ?: context
+        releaseDnsLeaseLocked(app, PrivateDnsPolicy.OWNER_MANUAL)
+    }
+
+    private suspend fun refreshPrivateDnsLocked(app: Context, initialStore: FirewallStoreState): PrivateDnsStateSnapshot {
+        var store = initialStore
+        val live = FirewallClient.readPrivateDnsState(app)
+        val now = System.currentTimeMillis()
+        val dj = store.dnsJournal
+
+        // Detect external modification before attempting any pending restore.
+        if (dj.owned && live.mode != null && PrivateDnsPolicy.isExternallyModified(live.mode, live.specifier, dj)) {
+            val cleared = PrivateDnsJournal(
+                owned = false,
+                previousMode = null,
+                previousSpecifier = null,
+                appliedMode = null,
+                appliedSpecifier = null,
+                ownerStack = emptyList(),
+                pendingRestore = false,
+                externalConflictDetected = true,
+                updatedAtMs = now,
+            )
+            store = store.copy(dnsJournal = cleared).withEvent(
+                FirewallAuditEvent(
+                    now,
+                    "DNS_EXTERNAL_EDIT",
+                    PrivateDnsPolicy.redactForDiagnostics(live.mode, live.specifier),
+                    -1,
+                    "CLEARED_OWNERSHIP",
+                    "kept_external",
+                ),
+            )
+            FirewallStore.save(app, store)
+            return live
+        }
+
+        // Retry pending restore once Shizuku is READY again and external state matches what we wrote.
+        if (dj.pendingRestore && dj.owned && live.mode != null) {
+            val restoreOutcome = releaseDnsLeaseLocked(app, PrivateDnsPolicy.OWNER_MANUAL)
+            if (restoreOutcome.success) {
+                return _uiState.value.dnsState
+            }
+        }
+        return live
+    }
+
+    private suspend fun applyDnsLeaseLocked(
+        app: Context,
+        ownerKey: String,
+        config: PrivateDnsConfig,
+    ): ToggleOutcome {
+        val spec = PrivateDnsPolicy.resolveConfig(config)
+            ?: return ToggleOutcome(false, "invalid_dns_hostname")
+        if (ShizukuAccess.status() != ShizukuStatus.READY) {
+            return ToggleOutcome(false, "shizuku_${ShizukuAccess.status().name.lowercase()}")
+        }
+        _uiState.update { it.copy(dnsBusy = true) }
+        try {
+            val now = System.currentTimeMillis()
+            var store = FirewallStore.load(app)
+            val before = FirewallClient.readPrivateDnsState(app)
+            if (before.verificationState == PrivateDnsVerificationState.PERMISSION_DENIED) {
+                _uiState.update { it.copy(dnsState = before) }
+                return ToggleOutcome(false, "dns_permission_denied")
+            }
+
+            val plan = PrivateDnsPolicy.planAcquireLease(
+                journal = store.dnsJournal,
+                currentMode = before.mode,
+                currentSpecifier = before.specifier,
+                ownerKey = ownerKey,
+                target = spec,
+                nowMs = now,
+            )
+            if (plan !is PrivateDnsPolicy.LeaseAction.Apply) {
+                return ToggleOutcome(true, "dns_noop")
+            }
+
+            // Write-ahead journal BEFORE mutating Private DNS global settings.
+            val walStore = store.copy(dnsJournal = plan.nextJournal)
+            if (FirewallStore.save(app, walStore).isFailure) {
+                return ToggleOutcome(false, "journal_write_failed")
+            }
+            store = walStore
+
+            val (writeOk, after) = FirewallClient.applyPrivateDns(app, plan.target)
+            if (after.verificationState == PrivateDnsVerificationState.PERMISSION_DENIED) {
+                // Roll back journal if settings command was denied.
+                val reverted = store.copy(dnsJournal = PrivateDnsJournal(updatedAtMs = now))
+                    .withEvent(FirewallAuditEvent(now, "DNS_APPLY", PrivateDnsPolicy.redactForDiagnostics(spec.mode, spec.specifier), -1, "PERMISSION_DENIED", ownerKey))
+                FirewallStore.save(app, reverted)
+                _uiState.update { it.copy(store = reverted, dnsState = after) }
+                return ToggleOutcome(false, "dns_permission_denied")
+            }
+
+            // Auto-rollback if newly applied hostname breaks connectivity and rollback target is safe.
+            if (writeOk && after.verificationState == PrivateDnsVerificationState.FAILED_CONNECTIVITY && spec.mode == PrivateDnsPolicy.MODE_HOSTNAME) {
+                val rollbackTarget = PrivateDnsPolicy.safeRollbackTarget(plan.nextJournal, spec.mode)
+                if (rollbackTarget != null) {
+                    val (rbOk, rbAfter) = FirewallClient.applyPrivateDns(app, rollbackTarget)
+                    val clearedJournal = if (rbOk) {
+                        PrivateDnsJournal(updatedAtMs = System.currentTimeMillis())
+                    } else {
+                        plan.nextJournal.copy(pendingRestore = true, updatedAtMs = System.currentTimeMillis())
+                    }
+                    store = store.copy(dnsJournal = clearedJournal).withEvent(
+                        FirewallAuditEvent(
+                            now,
+                            "DNS_AUTO_ROLLBACK",
+                            PrivateDnsPolicy.redactForDiagnostics(spec.mode, spec.specifier),
+                            -1,
+                            if (rbOk) "ROLLED_BACK" else "ROLLBACK_FAILED",
+                            "owner=$ownerKey",
+                        ),
+                    )
+                    FirewallStore.save(app, store)
+                    _uiState.update { it.copy(store = store, dnsState = rbAfter) }
+                    return ToggleOutcome(false, if (rbOk) "dns_rolled_back" else "dns_connectivity_failed")
+                }
+            }
+
+            val finalStore = if (!writeOk) {
+                store.copy(dnsJournal = plan.nextJournal.copy(pendingRestore = false)).withEvent(
+                    FirewallAuditEvent(now, "DNS_APPLY", PrivateDnsPolicy.redactForDiagnostics(spec.mode, spec.specifier), -1, "FAILED", after.rawDetail),
+                )
+            } else {
+                store.withEvent(
+                    FirewallAuditEvent(
+                        now,
+                        "DNS_APPLY",
+                        PrivateDnsPolicy.redactForDiagnostics(spec.mode, spec.specifier),
+                        -1,
+                        after.verificationState.name,
+                        "owner=$ownerKey",
+                    ),
+                )
+            }
+            FirewallStore.save(app, finalStore)
+            _uiState.update { it.copy(store = finalStore, dnsState = after) }
+            return ToggleOutcome(writeOk && after.verificationState != PrivateDnsVerificationState.FAILED_CONNECTIVITY, after.verificationState.name)
+        } finally {
+            _uiState.update { it.copy(dnsBusy = false) }
+        }
+    }
+
+    private suspend fun releaseDnsLeaseLocked(
+        app: Context,
+        ownerKey: String,
+    ): ToggleOutcome {
+        var store = FirewallStore.load(app)
+        if (!store.dnsJournal.owned) return ToggleOutcome(true, "dns_not_owned")
+
+        val now = System.currentTimeMillis()
+        if (ShizukuAccess.status() != ShizukuStatus.READY) {
+            val pending = store.copy(dnsJournal = store.dnsJournal.copy(pendingRestore = true, updatedAtMs = now))
+                .withEvent(FirewallAuditEvent(now, "DNS_RESTORE", "", -1, "PENDING_SHIZUKU", ownerKey))
+            FirewallStore.save(app, pending)
+            _uiState.update { it.copy(store = pending) }
+            return ToggleOutcome(false, "shizuku_${ShizukuAccess.status().name.lowercase()}")
+        }
+
+        _uiState.update { it.copy(dnsBusy = true) }
+        try {
+            val live = FirewallClient.readPrivateDnsState(app)
+            if (live.mode == null) {
+                val pending = store.copy(dnsJournal = store.dnsJournal.copy(pendingRestore = true, updatedAtMs = now))
+                FirewallStore.save(app, pending)
+                _uiState.update { it.copy(store = pending, dnsState = live) }
+                return ToggleOutcome(false, "dns_unreadable")
+            }
+
+            when (
+                val plan = PrivateDnsPolicy.planReleaseLease(
+                    journal = store.dnsJournal,
+                    currentMode = live.mode,
+                    currentSpecifier = live.specifier,
+                    ownerKey = ownerKey,
+                    nowMs = now,
+                )
+            ) {
+                is PrivateDnsPolicy.LeaseAction.ExternalConflict -> {
+                    val updated = store.copy(dnsJournal = plan.nextJournal).withEvent(
+                        FirewallAuditEvent(now, "DNS_RESTORE", "", -1, "SKIPPED_EXTERNAL", plan.reason),
+                    )
+                    FirewallStore.save(app, updated)
+                    _uiState.update { it.copy(store = updated, dnsState = live) }
+                    return ToggleOutcome(false, plan.reason)
+                }
+                is PrivateDnsPolicy.LeaseAction.NoOp -> {
+                    val updated = store.copy(dnsJournal = plan.nextJournal)
+                    FirewallStore.save(app, updated)
+                    _uiState.update { it.copy(store = updated, dnsState = live) }
+                    return ToggleOutcome(true, plan.reason)
+                }
+                is PrivateDnsPolicy.LeaseAction.Apply -> {
+                    val (ok, after) = FirewallClient.applyPrivateDns(app, plan.target)
+                    val nextJournal = if (ok) {
+                        plan.nextJournal
+                    } else {
+                        store.dnsJournal.copy(pendingRestore = true, updatedAtMs = now)
+                    }
+                    val updated = store.copy(dnsJournal = nextJournal).withEvent(
+                        FirewallAuditEvent(
+                            now,
+                            "DNS_RESTORE",
+                            PrivateDnsPolicy.redactForDiagnostics(plan.target.mode, plan.target.specifier),
+                            -1,
+                            if (ok) after.verificationState.name else "FAILED",
+                            "owner=$ownerKey",
+                        ),
+                    )
+                    FirewallStore.save(app, updated)
+                    _uiState.update { it.copy(store = updated, dnsState = after) }
+                    return ToggleOutcome(ok, if (ok) after.verificationState.name else "dns_restore_failed")
+                }
+            }
+        } finally {
+            _uiState.update { it.copy(dnsBusy = false) }
+        }
+    }
+
+    private suspend fun restoreOwnedDnsBeforeRemovalLocked(app: Context) {
+        val store = FirewallStore.load(app)
+        if (store.dnsJournal.owned) {
+            releaseDnsLeaseLocked(app, PrivateDnsPolicy.OWNER_MANUAL)
+        }
+    }
+
+    // -------------------------------------------------------------------------
     // Compact 12-Line Diagnostics (Base BugReport.kt limit)
     // -------------------------------------------------------------------------
 
@@ -1253,6 +1620,8 @@ object FirewallController {
         val state = _uiState.value
         val p = state.probe
         val s = state.store
+        val d = state.dnsState
+        val dj = s.dnsJournal
         val secureFolderUsers = p.users.filter { it.badge == UserProfileBadge.SECURE_FOLDER }.map { it.userId }
         val nextExpiry = s.tempBlocks.values.minOfOrNull { it.expiresAtWallMs } ?: 0L
         val rc = s.routineConfig
@@ -1261,8 +1630,11 @@ object FirewallController {
             for (u in p.unverifiedBlockedUids.sorted().take(4)) add("unv:${u}@u${FirewallSafetyPolicy.userIdOf(u)}")
             for (u in p.foreignBlockedUids.sorted().take(4)) add("ext:${u}@u${FirewallSafetyPolicy.userIdOf(u)}")
         }.joinToString(",").ifBlank { "none" }
+        val dnsRedacted = PrivateDnsPolicy.redactForDiagnostics(d.mode, d.specifier)
+        val dnsEnabledShortcuts = rc.dnsShortcuts.count { it.enabled }
+        val dnsSummary = "$dnsRedacted:${d.verificationState.name}:lp=${d.activeNetworkPrivateDns}:own=${dj.owned}:leases=${dj.ownerStack.size}:pend=${dj.pendingRestore}:ext=${dj.externalConflictDetected}:sc=$dnsEnabledShortcuts"
         val lastErr = s.events.firstOrNull {
-            it.result != "VERIFIED" && it.result != "JOURNALED" && it.result != "CLEARED_ON_REBOOT" && it.result != "OK"
+            it.result != "VERIFIED" && it.result != "JOURNALED" && it.result != "CLEARED_ON_REBOOT" && it.result != "OK" && it.result != "VERIFIED_ACTIVE"
         }?.let { "${it.action}:${it.packageName}:${it.result}(${it.detail})" }
             ?: state.lastMessage.ifBlank { "none" }
         val recent = s.events.take(5).joinToString("; ") { "${it.action}:${it.packageName}:${it.result}" }.ifBlank { "none" }
@@ -1277,7 +1649,7 @@ object FirewallController {
             "fw.profile=${s.activeProfile?.name ?: "default"}; count=${s.profiles.size}; paused=${s.pausedByRoutine}; manual=${s.manualBlockedUids.size}; temp=${s.tempBlocks.size}; pendingRestore=${state.pendingTempRestoreCount}",
             "fw.timerActive=${tickerJob?.isActive == true}; nextExpiryWall=$nextExpiry; users=${p.users.joinToString(",") { "${it.userId}:${it.badge.name}" }.ifBlank { "none" }}; sf=${secureFolderUsers.joinToString(",").ifBlank { "none" }}",
             "fw.routines=enabled=${rc.enabled}; avail=${state.shortcutAvailable}; pub=${state.shortcutStatus.publishedCount}; trunc=${state.shortcutStatus.truncatedCount}; fwAllow=${rc.allowFirewallShortcut}; profOff=${rc.disabledProfileIds.size}; fwActive=${s.firewallRoutineActive}; stack=${s.activeProfileRoutineStack.size}; pend=${s.routinePendingReconcile}; last=${rc.lastActionSummary.ifBlank { "none" }}",
-            "fw.ownedRules=${s.ownedRules.size}; journalV=${s.schemaVersion}; nonOwned=[$nonOwnedSample]; corrupt=${s.corrupted}; apps=${state.apps.size}; uiBlocked=${state.blockedCount}; uiUnv=${state.unverifiedCount}",
+            "fw.ownedRules=${s.ownedRules.size}; journalV=${s.schemaVersion}; nonOwned=[$nonOwnedSample]; corrupt=${s.corrupted}; apps=${state.apps.size}; uiBlocked=${state.blockedCount}; uiUnv=${state.unverifiedCount}; dns=$dnsSummary",
             "fw.lastError=${lastErr.replace("\n", " ").take(260)}",
             "fw.recentEvents=${recent.replace("\n", " ").take(260)}",
         )

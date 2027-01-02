@@ -446,4 +446,86 @@ class FirewallRoutinePolicyTest {
         assertFalse(FirewallRoutinePolicy.isFirewallShortcutId("workspace_open"))
         assertFalse(FirewallRoutinePolicy.isFirewallShortcutId(null))
     }
+
+    @Test
+    fun validateRequest_dnsShortcutSupportsExplicitStartStopAndRejectsUnknownOrDisabled() {
+        val base = enabledStore()
+        val store = base.copy(
+            routineConfig = base.routineConfig.copy(
+                dnsShortcuts = listOf(
+                    DnsShortcutEntry("cloudflare", PrivateDnsConfig(PrivateDnsPreset.CLOUDFLARE), enabled = true),
+                    DnsShortcutEntry("adguard", PrivateDnsConfig(PrivateDnsPreset.ADGUARD), enabled = false),
+                ),
+            ),
+        )
+
+        val okStart = FirewallRoutinePolicy.validateRequest(
+            intentAction = FirewallRoutinePolicy.ACTION_ROUTINE,
+            routineActionKey = RoutineActionType.DNS.key,
+            phaseKey = RoutineEventPhase.START.key,
+            profileId = null,
+            token = "secret-token-123",
+            store = store,
+            dnsKey = "cloudflare",
+        )
+        assertEquals(
+            FirewallRoutinePolicy.ValidationResult.Authorized(RoutineActionType.DNS, RoutineEventPhase.START, null, "cloudflare"),
+            okStart,
+        )
+
+        val okStop = FirewallRoutinePolicy.validateRequest(
+            intentAction = FirewallRoutinePolicy.ACTION_ROUTINE,
+            routineActionKey = RoutineActionType.DNS.key,
+            phaseKey = RoutineEventPhase.STOP.key,
+            profileId = null,
+            token = "secret-token-123",
+            store = store,
+            dnsKey = "cloudflare",
+        )
+        assertEquals(
+            FirewallRoutinePolicy.ValidationResult.Authorized(RoutineActionType.DNS, RoutineEventPhase.STOP, null, "cloudflare"),
+            okStop,
+        )
+
+        val disabled = FirewallRoutinePolicy.validateRequest(
+            intentAction = FirewallRoutinePolicy.ACTION_ROUTINE,
+            routineActionKey = RoutineActionType.DNS.key,
+            phaseKey = RoutineEventPhase.START.key,
+            profileId = null,
+            token = "secret-token-123",
+            store = store,
+            dnsKey = "adguard",
+        )
+        assertEquals(
+            "dns_shortcut_disabled",
+            (disabled as FirewallRoutinePolicy.ValidationResult.NeedsConfirmation).reason,
+        )
+
+        val unknown = FirewallRoutinePolicy.validateRequest(
+            intentAction = FirewallRoutinePolicy.ACTION_ROUTINE,
+            routineActionKey = RoutineActionType.DNS.key,
+            phaseKey = RoutineEventPhase.START.key,
+            profileId = null,
+            token = "secret-token-123",
+            store = store,
+            dnsKey = "quad9",
+        )
+        assertEquals(FirewallRoutinePolicy.ValidationResult.Rejected("dns_shortcut_not_found"), unknown)
+
+        val injected = FirewallRoutinePolicy.validateRequest(
+            intentAction = FirewallRoutinePolicy.ACTION_ROUTINE,
+            routineActionKey = RoutineActionType.DNS.key,
+            phaseKey = RoutineEventPhase.START.key,
+            profileId = null,
+            token = "secret-token-123",
+            store = store,
+            dnsKey = "cf;id",
+        )
+        assertEquals(FirewallRoutinePolicy.ValidationResult.Rejected("invalid_dns_key"), injected)
+
+        assertTrue(FirewallRoutinePolicy.isFirewallShortcutId(FirewallRoutinePolicy.dnsOnShortcutId("cloudflare")))
+        assertTrue(FirewallRoutinePolicy.isFirewallShortcutId(FirewallRoutinePolicy.dnsOffShortcutId("cloudflare")))
+        assertTrue(FirewallRoutinePolicy.isDuplicateTrigger("dns:start::cloudflare", 10_000L, "dns:start::cloudflare", 11_000L))
+        assertFalse(FirewallRoutinePolicy.isDuplicateTrigger("dns:start::cloudflare", 10_000L, "dns:stop::cloudflare", 10_500L))
+    }
 }

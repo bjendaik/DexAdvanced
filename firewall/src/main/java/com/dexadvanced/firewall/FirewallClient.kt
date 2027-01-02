@@ -26,7 +26,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 object FirewallClient {
     const val MODULE_ID = "firewall"
     private const val PROCESS_SUFFIX = "firewall"
-    private const val SERVICE_VERSION = 1
+    private const val SERVICE_VERSION = 2
     private const val BIND_TIMEOUT_MS = 8_000L
     private const val MAX_BIND_ATTEMPTS = 2
     private const val RETRY_SETTLE_MS = 250L
@@ -179,6 +179,79 @@ object FirewallClient {
                 ),
             )
         }.getOrNull()
+    }
+
+    suspend fun readPrivateDnsState(context: Context): PrivateDnsStateSnapshot {
+        val raw = callString(context) { it.readPrivateDnsState() }
+            ?: return PrivateDnsStateSnapshot(
+                verificationState = PrivateDnsVerificationState.UNKNOWN,
+                rawDetail = lastBindDiag,
+                lastCheckedAtMs = System.currentTimeMillis(),
+            )
+        return parseDnsSnapshot(raw)
+    }
+
+    suspend fun applyPrivateDns(context: Context, spec: ResolvedDnsSpec): Pair<Boolean, PrivateDnsStateSnapshot> {
+        val raw = callString(context) {
+            it.applyPrivateDns(spec.mode, spec.specifier.orEmpty())
+        } ?: return false to PrivateDnsStateSnapshot(
+            verificationState = PrivateDnsVerificationState.UNKNOWN,
+            rawDetail = lastBindDiag,
+            lastCheckedAtMs = System.currentTimeMillis(),
+        )
+        return runCatching {
+            val json = JSONObject(raw)
+            if (json.has("error") && !json.has("verificationState")) {
+                false to PrivateDnsStateSnapshot(
+                    verificationState = PrivateDnsVerificationState.UNKNOWN,
+                    rawDetail = json.optString("error", "dns_apply_error"),
+                    lastCheckedAtMs = System.currentTimeMillis(),
+                )
+            } else {
+                val ok = json.optBoolean("ok", false)
+                ok to parseDnsSnapshotObject(json)
+            }
+        }.getOrElse {
+            false to PrivateDnsStateSnapshot(
+                verificationState = PrivateDnsVerificationState.UNKNOWN,
+                rawDetail = "malformed_dns_reply",
+                lastCheckedAtMs = System.currentTimeMillis(),
+            )
+        }
+    }
+
+    suspend fun probeDnsResolution(context: Context): Boolean? {
+        val raw = callString(context) { it.probeDnsResolution() } ?: return null
+        return runCatching {
+            JSONObject(raw).optNullableBoolean("ok")
+        }.getOrNull()
+    }
+
+    private fun parseDnsSnapshot(raw: String): PrivateDnsStateSnapshot = runCatching {
+        parseDnsSnapshotObject(JSONObject(raw))
+    }.getOrElse {
+        PrivateDnsStateSnapshot(
+            verificationState = PrivateDnsVerificationState.UNKNOWN,
+            rawDetail = "malformed_dns_reply",
+            lastCheckedAtMs = System.currentTimeMillis(),
+        )
+    }
+
+    private fun parseDnsSnapshotObject(json: JSONObject): PrivateDnsStateSnapshot {
+        val verName = json.optString("verificationState", PrivateDnsVerificationState.UNKNOWN.name)
+        val verState = PrivateDnsVerificationState.entries.firstOrNull { it.name == verName }
+            ?: PrivateDnsVerificationState.UNKNOWN
+        return PrivateDnsStateSnapshot(
+            mode = json.optNullableString("mode"),
+            specifier = json.optNullableString("specifier"),
+            activeNetworkPrivateDns = json.optNullableBoolean("activePrivateDns"),
+            activeServerName = json.optNullableString("activeServerName"),
+            dumpsysBroken = json.optNullableBoolean("dumpsysBroken"),
+            probeOk = json.optNullableBoolean("probeOk"),
+            verificationState = verState,
+            rawDetail = json.optString("detail", ""),
+            lastCheckedAtMs = System.currentTimeMillis(),
+        )
     }
 
     suspend fun disconnect() = sessionMutex.withLock {
@@ -350,6 +423,9 @@ object FirewallClient {
 
     private fun JSONObject.optNullableBoolean(key: String): Boolean? =
         if (!has(key) || isNull(key)) null else optBoolean(key)
+
+    private fun JSONObject.optNullableString(key: String): String? =
+        if (!has(key) || isNull(key)) null else optString(key).trim().takeIf { it.isNotEmpty() }
 
     private fun parseIntSet(arr: org.json.JSONArray?): Set<Int> {
         if (arr == null) return emptySet()

@@ -297,6 +297,14 @@ internal fun RoutineConfirmationDialog(
                 RoutineEventPhase.STOP -> stringResource(R.string.fw_shortcut_profile_off_long, name)
             }
         }
+        RoutineActionType.DNS -> {
+            val preset = PrivateDnsPreset.fromKey(pending.dnsKey) ?: PrivateDnsPreset.CUSTOM
+            val label = dnsPresetDisplayName(preset)
+            when (pending.phase) {
+                RoutineEventPhase.START -> stringResource(R.string.fw_shortcut_dns_on_long, label)
+                RoutineEventPhase.STOP -> stringResource(R.string.fw_shortcut_dns_off_long, label)
+            }
+        }
     }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -313,4 +321,217 @@ internal fun RoutineConfirmationDialog(
             }
         },
     )
+}
+
+@Composable
+internal fun dnsPresetDisplayName(preset: PrivateDnsPreset): String = when (preset) {
+    PrivateDnsPreset.OFF -> stringResource(R.string.fw_dns_preset_off)
+    PrivateDnsPreset.AUTOMATIC -> stringResource(R.string.fw_dns_preset_auto)
+    PrivateDnsPreset.CLOUDFLARE -> stringResource(R.string.fw_dns_preset_cloudflare)
+    PrivateDnsPreset.GOOGLE -> stringResource(R.string.fw_dns_preset_google)
+    PrivateDnsPreset.ADGUARD -> stringResource(R.string.fw_dns_preset_adguard)
+    PrivateDnsPreset.QUAD9 -> stringResource(R.string.fw_dns_preset_quad9)
+    PrivateDnsPreset.NEXTDNS -> stringResource(R.string.fw_dns_preset_nextdns)
+    PrivateDnsPreset.CUSTOM -> stringResource(R.string.fw_dns_preset_custom)
+}
+
+/**
+ * Material 3 dialog for configuring System Private DNS or per-profile Private DNS.
+ * Never mutates settings on selection — requires explicit tap on Apply / Save.
+ */
+@Composable
+internal fun PrivateDnsPickerDialog(
+    title: String,
+    initialConfig: PrivateDnsConfig?,
+    allowUnchanged: Boolean,
+    statusText: String?,
+    statusIsError: Boolean,
+    showRestoreButton: Boolean,
+    isBusy: Boolean,
+    onDismiss: () -> Unit,
+    onApply: (PrivateDnsConfig?) -> Unit,
+    onRestorePrevious: (() -> Unit)? = null,
+) {
+    // null represents "Do not change DNS" (profile mode only).
+    var selectedPreset by remember(initialConfig, allowUnchanged) {
+        mutableStateOf(
+            if (allowUnchanged) initialConfig?.preset
+            else (initialConfig?.preset ?: PrivateDnsPreset.AUTOMATIC),
+        )
+    }
+    var customHost by remember(initialConfig) {
+        mutableStateOf(initialConfig?.customHostname.orEmpty())
+    }
+    var validationError by remember { mutableStateOf(false) }
+
+    val allPresets = remember { PrivateDnsPreset.entries }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.fw_dns_scope_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (!statusText.isNullOrBlank()) {
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (statusIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+
+                if (allowUnchanged) {
+                    DnsRadioRow(
+                        label = stringResource(R.string.fw_dns_profile_unchanged),
+                        subtitle = null,
+                        selected = selectedPreset == null,
+                        onClick = {
+                            selectedPreset = null
+                            validationError = false
+                        },
+                    )
+                }
+
+                allPresets.forEach { preset ->
+                    DnsRadioRow(
+                        label = dnsPresetDisplayName(preset),
+                        subtitle = preset.fixedHostname,
+                        selected = selectedPreset == preset,
+                        onClick = {
+                            selectedPreset = preset
+                            validationError = false
+                        },
+                    )
+                }
+
+                val activePreset = selectedPreset
+                if (activePreset != null && activePreset.requiresCustomHost) {
+                    val isNextDns = activePreset == PrivateDnsPreset.NEXTDNS
+                    OutlinedTextField(
+                        value = customHost,
+                        onValueChange = {
+                            customHost = it.take(253)
+                            validationError = false
+                        },
+                        singleLine = true,
+                        isError = validationError,
+                        label = {
+                            Text(
+                                stringResource(
+                                    if (isNextDns) R.string.fw_dns_nextdns_hint
+                                    else R.string.fw_dns_custom_hint,
+                                ),
+                            )
+                        },
+                        supportingText = {
+                            if (validationError) {
+                                Text(
+                                    stringResource(
+                                        if (isNextDns) R.string.fw_dns_nextdns_error
+                                        else R.string.fw_dns_custom_error,
+                                    ),
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            } else {
+                                Text(
+                                    stringResource(
+                                        if (isNextDns) R.string.fw_dns_nextdns_helper
+                                        else R.string.fw_dns_custom_helper,
+                                    ),
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                    )
+                }
+
+                if (showRestoreButton && onRestorePrevious != null) {
+                    TextButton(
+                        enabled = !isBusy,
+                        onClick = onRestorePrevious,
+                        modifier = Modifier.padding(top = 4.dp),
+                    ) {
+                        Text(stringResource(R.string.fw_dns_action_restore_previous))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !isBusy,
+                onClick = {
+                    val preset = selectedPreset
+                    if (preset == null) {
+                        onApply(null)
+                        return@Button
+                    }
+                    val cfg = PrivateDnsConfig(preset, customHost.trim().lowercase())
+                    if (PrivateDnsPolicy.resolveConfig(cfg) == null) {
+                        validationError = true
+                    } else {
+                        onApply(cfg)
+                    }
+                },
+            ) {
+                Text(stringResource(if (allowUnchanged) R.string.fw_action_save else R.string.fw_action_apply))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.fw_action_cancel))
+            }
+        },
+    )
+}
+
+@Composable
+private fun DnsRadioRow(
+    label: String,
+    subtitle: String?,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        androidx.compose.material3.RadioButton(
+            selected = selected,
+            onClick = onClick,
+        )
+        Spacer(Modifier.width(6.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
 }

@@ -18,7 +18,9 @@ import java.io.BufferedReader
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStreamReader
+import java.net.InetAddress
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.system.exitProcess
 
@@ -363,6 +365,175 @@ class FirewallUserService @JvmOverloads constructor(
             put("tcBlockedUids", JSONArray().apply { tc.blockedUids.forEach { put(it) } })
             put("uidDeniedInBpf", expectedUid in tc.blockedUids)
         }.toString()
+    }
+
+    override fun readPrivateDnsState(): String = withShellIdentity {
+        buildPrivateDnsSnapshotJson(expectedMode = null, expectedSpecifier = null, writeOk = true, permissionDenied = false, probeNow = false)
+            .toString()
+    }
+
+    override fun applyPrivateDns(mode: String?, specifier: String?): String = withShellIdentity {
+        val cleanMode = mode?.trim()?.lowercase().orEmpty()
+        if (!PrivateDnsPolicy.isValidMode(cleanMode)) {
+            return@withShellIdentity errorReply("invalid_dns_mode")
+        }
+        val cleanSpec = if (cleanMode == PrivateDnsPolicy.MODE_HOSTNAME) {
+            PrivateDnsPolicy.validateHostname(specifier, requireNextDnsSuffix = false)
+                ?: return@withShellIdentity errorReply("invalid_dns_hostname")
+        } else {
+            null
+        }
+
+        // Write specifier BEFORE mode=hostname so ConnectivityService never observes a blank/stale host.
+        if (cleanMode == PrivateDnsPolicy.MODE_HOSTNAME && cleanSpec != null) {
+            val specRes = runShell(4, "/system/bin/settings", "put", "global", "private_dns_specifier", cleanSpec)
+            if (specRes.exitCode != 0) {
+                val denied = isPermissionDenied(specRes.output)
+                return@withShellIdentity buildPrivateDnsSnapshotJson(
+                    expectedMode = cleanMode,
+                    expectedSpecifier = cleanSpec,
+                    writeOk = false,
+                    permissionDenied = denied,
+                    probeNow = false,
+                    writeExitCode = specRes.exitCode,
+                    writeDetail = if (denied) "permission_denied" else "spec_write_failed",
+                ).toString()
+            }
+        }
+
+        val modeRes = runShell(4, "/system/bin/settings", "put", "global", "private_dns_mode", cleanMode)
+        if (modeRes.exitCode != 0) {
+            val denied = isPermissionDenied(modeRes.output)
+            return@withShellIdentity buildPrivateDnsSnapshotJson(
+                expectedMode = cleanMode,
+                expectedSpecifier = cleanSpec,
+                writeOk = false,
+                permissionDenied = denied,
+                probeNow = false,
+                writeExitCode = modeRes.exitCode,
+                writeDetail = if (denied) "permission_denied" else "mode_write_failed",
+            ).toString()
+        }
+
+        // Brief settle window so ConnectivityService updates LinkProperties for the active network.
+        runCatching { Thread.sleep(if (cleanMode == PrivateDnsPolicy.MODE_HOSTNAME) 450L else 200L) }
+        buildPrivateDnsSnapshotJson(
+            expectedMode = cleanMode,
+            expectedSpecifier = cleanSpec,
+            writeOk = true,
+            permissionDenied = false,
+            probeNow = true,
+            writeExitCode = 0,
+            writeDetail = "written",
+        ).toString()
+    }
+
+    override fun probeDnsResolution(): String = withShellIdentity {
+        val (ok, elapsedMs) = runDnsResolutionProbe()
+        JSONObject()
+            .put("ok", ok)
+            .put("elapsedMs", elapsedMs)
+            .toString()
+    }
+
+    private fun buildPrivateDnsSnapshotJson(
+        expectedMode: String?,
+        expectedSpecifier: String?,
+        writeOk: Boolean,
+        permissionDenied: Boolean,
+        probeNow: Boolean,
+        writeExitCode: Int = 0,
+        writeDetail: String = "",
+    ): JSONObject {
+        val modeCmd = runShell(4, "/system/bin/settings", "get", "global", "private_dns_mode")
+        val specCmd = runShell(4, "/system/bin/settings", "get", "global", "private_dns_specifier")
+        val readPermDenied = permissionDenied ||
+            (modeCmd.exitCode != 0 && isPermissionDenied(modeCmd.output)) ||
+            (specCmd.exitCode != 0 && isPermissionDenied(specCmd.output))
+        val readMode = if (modeCmd.exitCode == 0) PrivateDnsPolicy.parsePrivateDnsMode(modeCmd.output) else null
+        val readSpec = if (specCmd.exitCode == 0) PrivateDnsPolicy.parsePrivateDnsSpecifier(specCmd.output) else null
+
+        var activePrivateDns: Boolean? = null
+        var activeServerName: String? = null
+        runCatching {
+            val cm = shellContext()?.getSystemService(ConnectivityManager::class.java)
+            val active = cm?.activeNetwork
+            val lp = if (active != null) cm.getLinkProperties(active) else null
+            if (lp != null) {
+                activePrivateDns = lp.isPrivateDnsActive
+                activeServerName = lp.privateDnsServerName?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+            }
+        }
+
+        val dumpsysBroken = runCatching {
+            val dump = runShell(4, "/system/bin/dumpsys", "connectivity")
+            if (dump.exitCode == 0) PrivateDnsPolicy.parseDumpsysPrivateDnsBroken(dump.output) else null
+        }.getOrNull()
+
+        val probeOk: Boolean? = if (probeNow && writeOk && !readPermDenied) {
+            runDnsResolutionProbe().first
+        } else {
+            null
+        }
+
+        val verification = PrivateDnsPolicy.classifyVerification(
+            expectedMode = expectedMode,
+            expectedSpecifier = expectedSpecifier,
+            readMode = readMode,
+            readSpecifier = readSpec,
+            activeNetworkPrivateDns = activePrivateDns,
+            dumpsysBroken = dumpsysBroken,
+            probeOk = probeOk,
+            writeOk = writeOk,
+            permissionDenied = readPermDenied,
+        )
+
+        val safeDetail = buildString {
+            if (writeDetail.isNotEmpty()) append(writeDetail) else append("read")
+            append(",exit=").append(writeExitCode)
+            append(",lp=").append(activePrivateDns?.toString() ?: "null")
+            append(",broken=").append(dumpsysBroken?.toString() ?: "null")
+            append(",probe=").append(probeOk?.toString() ?: "skip")
+        }
+
+        return JSONObject().apply {
+            put("ok", writeOk && !readPermDenied)
+            put("mode", readMode ?: JSONObject.NULL)
+            put("specifier", readSpec ?: JSONObject.NULL)
+            put("activePrivateDns", activePrivateDns ?: JSONObject.NULL)
+            put("activeServerName", activeServerName ?: JSONObject.NULL)
+            put("dumpsysBroken", dumpsysBroken ?: JSONObject.NULL)
+            put("probeOk", probeOk ?: JSONObject.NULL)
+            put("verificationState", verification.name)
+            put("detail", safeDetail)
+        }
+    }
+
+    /** Harmless resolution probe against a fixed neutral hostname; never logs queries or domains. */
+    private fun runDnsResolutionProbe(): Pair<Boolean, Long> {
+        val start = System.currentTimeMillis()
+        val executor = Executors.newSingleThreadExecutor()
+        return try {
+            val future = executor.submit<Boolean> {
+                runCatching {
+                    InetAddress.getAllByName(PrivateDnsPolicy.PROBE_HOST).isNotEmpty()
+                }.getOrDefault(false)
+            }
+            val ok = future.get(3_000L, TimeUnit.MILLISECONDS)
+            ok to (System.currentTimeMillis() - start).coerceAtLeast(0L)
+        } catch (_: Throwable) {
+            false to (System.currentTimeMillis() - start).coerceAtLeast(0L)
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    private fun isPermissionDenied(output: String): Boolean {
+        val lower = output.lowercase()
+        return lower.contains("securityexception") ||
+            lower.contains("permission denial") ||
+            lower.contains("not allowed") ||
+            lower.contains("write_secure_settings")
     }
 
     override fun destroy() {

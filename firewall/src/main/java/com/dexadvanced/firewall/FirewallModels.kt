@@ -67,10 +67,11 @@ enum class TempBlockDuration(val minutes: Int?) {
     MANUAL(null),
 }
 
-/** Allowed Samsung Modes and Routines shortcut types (DEV8+). */
+/** Allowed Samsung Modes and Routines shortcut types (DEV8+: FIREWALL, PROFILE; DEV10+: opt-in DNS). */
 enum class RoutineActionType(val key: String) {
     FIREWALL("firewall"),
-    PROFILE("profile");
+    PROFILE("profile"),
+    DNS("dns");
 
     companion object {
         fun fromKey(raw: String?): RoutineActionType? =
@@ -177,6 +178,7 @@ data class FirewallProfile(
     val id: String,
     val name: String,
     val blockedPackages: Set<String> = emptySet(),
+    val dnsConfig: PrivateDnsConfig? = null,
     val createdAtMs: Long = 0L,
     val updatedAtMs: Long = 0L,
 )
@@ -185,6 +187,7 @@ data class RoutineIntegrationConfig(
     val enabled: Boolean = false,
     val allowFirewallShortcut: Boolean = true,
     val disabledProfileIds: Set<String> = emptySet(),
+    val dnsShortcuts: List<DnsShortcutEntry> = emptyList(),
     val shortcutToken: String = "",
     val lastActionSummary: String = "",
     val lastActionAtMs: Long = 0L,
@@ -194,6 +197,7 @@ data class PendingRoutineConfirmation(
     val actionType: RoutineActionType,
     val phase: RoutineEventPhase,
     val profileId: String? = null,
+    val dnsKey: String? = null,
     val reason: String,
 )
 
@@ -270,6 +274,7 @@ data class FirewallStoreState(
     val preRoutinePaused: Boolean = false,
     val routinePendingReconcile: Boolean = false,
     val routineConfig: RoutineIntegrationConfig = RoutineIntegrationConfig(),
+    val dnsJournal: PrivateDnsJournal = PrivateDnsJournal(),
     val events: List<FirewallAuditEvent> = emptyList(),
     val corrupted: Boolean = false,
 ) {
@@ -277,7 +282,7 @@ data class FirewallStoreState(
         get() = activeProfileId?.let { id -> profiles.firstOrNull { it.id == id } }
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 4
+        const val CURRENT_SCHEMA_VERSION = 5
         const val MAX_EVENTS = 100
         const val MAX_PROFILES = 32
     }
@@ -293,6 +298,8 @@ data class FirewallUiState(
     val probe: FirewallProbeResult = FirewallProbeResult(),
     val apps: List<FirewallAppEntry> = emptyList(),
     val store: FirewallStoreState = FirewallStoreState(),
+    val dnsState: PrivateDnsStateSnapshot = PrivateDnsStateSnapshot(),
+    val dnsBusy: Boolean = false,
     val searchQuery: String = "",
     val filter: FirewallAppFilter = FirewallAppFilter.ALL,
     val isBusy: Boolean = false,

@@ -111,6 +111,8 @@ internal fun FirewallPanel(
     var activeTab by remember { mutableStateOf(FirewallTab.APPS) }
     var showRestoreConfirm by remember { mutableStateOf(false) }
     var editingProfileApps by remember { mutableStateOf<FirewallProfile?>(null) }
+    var editingProfileDns by remember { mutableStateOf<FirewallProfile?>(null) }
+    var showDnsDialog by remember { mutableStateOf(false) }
     var durationTargetApp by remember { mutableStateOf<FirewallAppEntry?>(null) }
 
     LaunchedEffect(shizuku) {
@@ -244,6 +246,79 @@ internal fun FirewallPanel(
         )
     }
 
+    if (showDnsDialog) {
+        val dns = state.dnsState
+        val statusText = when (dns.verificationState) {
+            PrivateDnsVerificationState.VERIFIED_ACTIVE -> stringResource(R.string.fw_dns_status_verified)
+            PrivateDnsVerificationState.WRITTEN_UNVERIFIED -> stringResource(R.string.fw_dns_status_written_unverified)
+            PrivateDnsVerificationState.FAILED_CONNECTIVITY -> stringResource(R.string.fw_dns_status_failed)
+            PrivateDnsVerificationState.PERMISSION_DENIED -> stringResource(R.string.fw_dns_status_permission_denied)
+            PrivateDnsVerificationState.UNKNOWN -> null
+        }
+        val initialCfg = dns.mode?.let {
+            PrivateDnsConfig(dns.effectivePreset, if (dns.effectivePreset.requiresCustomHost) dns.specifier.orEmpty() else "")
+        }
+        PrivateDnsPickerDialog(
+            title = stringResource(R.string.fw_dns_title),
+            initialConfig = initialCfg,
+            allowUnchanged = false,
+            statusText = statusText,
+            statusIsError = dns.verificationState == PrivateDnsVerificationState.FAILED_CONNECTIVITY ||
+                dns.verificationState == PrivateDnsVerificationState.PERMISSION_DENIED,
+            showRestoreButton = state.store.dnsJournal.canRestorePrevious,
+            isBusy = state.dnsBusy,
+            onDismiss = { showDnsDialog = false },
+            onApply = { cfg ->
+                showDnsDialog = false
+                if (cfg != null) {
+                    scope.launch {
+                        val res = FirewallController.applyManualDns(context, cfg)
+                        val msg = when {
+                            res.detail == "dns_rolled_back" -> context.getString(R.string.fw_dns_msg_rolled_back)
+                            res.detail == "dns_permission_denied" -> context.getString(R.string.fw_dns_status_permission_denied)
+                            res.success -> context.getString(R.string.fw_dns_msg_applied)
+                            else -> context.getString(R.string.fw_msg_action_failed, res.detail)
+                        }
+                        host.showMessage(msg)
+                    }
+                }
+            },
+            onRestorePrevious = {
+                showDnsDialog = false
+                scope.launch {
+                    val res = FirewallController.restorePreviousDns(context)
+                    host.showMessage(
+                        if (res.success) context.getString(R.string.fw_dns_msg_restored)
+                        else context.getString(R.string.fw_msg_action_failed, res.detail),
+                    )
+                }
+            },
+        )
+    }
+
+    editingProfileDns?.let { profile ->
+        PrivateDnsPickerDialog(
+            title = stringResource(R.string.fw_dns_profile_dialog_title, profile.name),
+            initialConfig = profile.dnsConfig,
+            allowUnchanged = true,
+            statusText = null,
+            statusIsError = false,
+            showRestoreButton = false,
+            isBusy = state.dnsBusy,
+            onDismiss = { editingProfileDns = null },
+            onApply = { cfg ->
+                editingProfileDns = null
+                scope.launch {
+                    val res = FirewallController.updateProfileDns(context, profile.id, cfg)
+                    host.showMessage(
+                        if (res.success) context.getString(R.string.fw_msg_profile_saved, profile.name)
+                        else context.getString(R.string.fw_msg_action_failed, res.detail),
+                    )
+                }
+            },
+        )
+    }
+
     state.pendingRoutineConfirmation?.let { pending ->
         RoutineConfirmationDialog(
             pending = pending,
@@ -275,7 +350,8 @@ internal fun FirewallPanel(
         ) {
             heading()
 
-            // First section: status + blocked count on the left, icon-only Refresh & Restore on the right.
+            // First section: status + blocked count on the left, icon-only Refresh & Restore on the right,
+            // plus one compact Private DNS row underneath.
             CompactStatusCard(
                 state = state,
                 shizuku = shizuku,
@@ -283,6 +359,7 @@ internal fun FirewallPanel(
                 borderColor = cardBorder,
                 onRefresh = { FirewallController.refreshAsync(context) },
                 onRestoreAll = { showRestoreConfirm = true },
+                onOpenDns = { showDnsDialog = true },
                 onManageShizuku = { host.manageShizuku() },
             )
 
@@ -373,6 +450,7 @@ internal fun FirewallPanel(
                                 },
                                 onRename = { id, name -> FirewallController.renameProfile(context, id, name) },
                                 onEditApps = { profile -> editingProfileApps = profile },
+                                onEditDns = { profile -> editingProfileDns = profile },
                                 onDuplicate = { id -> FirewallController.duplicateProfile(context, id) },
                                 onDelete = { id ->
                                     scope.launch {
@@ -391,6 +469,12 @@ internal fun FirewallPanel(
                                 isWide = isWide,
                                 borderColor = cardBorder,
                                 onUpdateConfig = { updater -> FirewallController.updateRoutineConfig(context, updater) },
+                                onUpsertDnsShortcut = { preset, customHost, enabled ->
+                                    val res = FirewallController.upsertDnsShortcut(context, preset, customHost, enabled)
+                                    res.onFailure {
+                                        host.showMessage(context.getString(R.string.fw_dns_custom_error))
+                                    }
+                                },
                                 onGoToProfiles = { activeTab = FirewallTab.PROFILES },
                             )
                         }
@@ -410,6 +494,7 @@ private fun CompactStatusCard(
     borderColor: Color,
     onRefresh: () -> Unit,
     onRestoreAll: () -> Unit,
+    onOpenDns: () -> Unit,
     onManageShizuku: () -> Unit,
 ) {
     val probe = state.probe
@@ -438,6 +523,20 @@ private fun CompactStatusCard(
             state.tempBlockCount > 0 ||
             state.store.activeProfileId != null
         )
+
+    val dnsLabelValue = when {
+        state.dnsState.verificationState == PrivateDnsVerificationState.PERMISSION_DENIED ->
+            stringResource(R.string.fw_overview_unavailable)
+        state.dnsState.mode == null ->
+            stringResource(R.string.fw_state_unverified)
+        else -> dnsPresetDisplayName(state.dnsState.effectivePreset)
+    }
+    val dnsValueColor = when (state.dnsState.verificationState) {
+        PrivateDnsVerificationState.FAILED_CONNECTIVITY,
+        PrivateDnsVerificationState.PERMISSION_DENIED,
+        -> warnColor
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
 
     val errorWarningText: String? = when {
         state.store.corrupted -> stringResource(R.string.fw_notice_corrupted_journal)
@@ -542,12 +641,67 @@ private fun CompactStatusCard(
                 }
             }
 
+            HorizontalDivider(color = borderColor.copy(alpha = 0.55f))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(enabled = !state.dnsBusy, onClick = onOpenDns)
+                    .tutorialAnchor(FirewallTutorial.ANCHOR_DNS_ROW)
+                    .padding(vertical = 4.dp, horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_fw_dns),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = stringResource(R.string.fw_dns_title),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.width(8.dp))
+                if (state.dnsBusy) {
+                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                } else {
+                    Text(
+                        text = dnsLabelValue,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = dnsValueColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    painter = painterResource(R.drawable.ic_fw_chevron),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+
             if (errorWarningText != null) {
                 WarningBanner(
                     text = errorWarningText,
                     color = if (state.store.corrupted) errColor else warnColor,
                     actionLabel = if (shizuku != ShizukuStatus.READY) stringResource(R.string.fw_action_manage_shizuku) else null,
                     onAction = if (shizuku != ShizukuStatus.READY) onManageShizuku else null,
+                )
+            }
+            if (state.store.dnsJournal.pendingRestore) {
+                WarningBanner(
+                    text = stringResource(R.string.fw_dns_notice_pending_restore),
+                    color = warnColor,
                 )
             }
             if (state.pendingTempRestoreCount > 0) {

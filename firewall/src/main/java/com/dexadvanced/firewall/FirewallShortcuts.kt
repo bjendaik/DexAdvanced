@@ -128,6 +128,41 @@ object FirewallShortcuts {
             )
         }
 
+        // Type 3: Opt-in explicit Enable / Restore pairs for user-enabled Private DNS configs.
+        for (entry in config.dnsShortcuts) {
+            if (!entry.enabled) continue
+            if (PrivateDnsPolicy.resolveConfig(entry.config) == null) continue
+            val dnsLabel = formatDnsShortcutLabel(app, entry.config.preset)
+            candidates.add(
+                ShortcutInfo.Builder(app, FirewallRoutinePolicy.dnsOnShortcutId(entry.key))
+                    .setShortLabel(app.getString(R.string.fw_shortcut_dns_on_short, dnsLabel).take(MAX_SHORT_LABEL_LEN))
+                    .setLongLabel(app.getString(R.string.fw_shortcut_dns_on_long, dnsLabel).take(MAX_LONG_LABEL_LEN))
+                    .setIcon(Icon.createWithResource(app, R.drawable.ic_fw_dns))
+                    .setIntent(
+                        buildRoutineIntent(
+                            app, launchComponent,
+                            RoutineActionType.DNS, RoutineEventPhase.START,
+                            config.shortcutToken, profileId = null, dnsKey = entry.key,
+                        ),
+                    )
+                    .build(),
+            )
+            candidates.add(
+                ShortcutInfo.Builder(app, FirewallRoutinePolicy.dnsOffShortcutId(entry.key))
+                    .setShortLabel(app.getString(R.string.fw_shortcut_dns_off_short, dnsLabel).take(MAX_SHORT_LABEL_LEN))
+                    .setLongLabel(app.getString(R.string.fw_shortcut_dns_off_long, dnsLabel).take(MAX_LONG_LABEL_LEN))
+                    .setIcon(Icon.createWithResource(app, R.drawable.ic_fw_dns))
+                    .setIntent(
+                        buildRoutineIntent(
+                            app, launchComponent,
+                            RoutineActionType.DNS, RoutineEventPhase.STOP,
+                            config.shortcutToken, profileId = null, dnsKey = entry.key,
+                        ),
+                    )
+                    .build(),
+            )
+        }
+
         val allowedIds = FirewallRoutinePolicy.selectShortcutSlots(
             desiredIds = candidates.map { it.id },
             maxPerActivity = maxCount,
@@ -178,6 +213,17 @@ object FirewallShortcuts {
         }
     }
 
+    private fun formatDnsShortcutLabel(context: Context, preset: PrivateDnsPreset): String = when (preset) {
+        PrivateDnsPreset.OFF -> context.getString(R.string.fw_dns_preset_off)
+        PrivateDnsPreset.AUTOMATIC -> context.getString(R.string.fw_dns_preset_auto)
+        PrivateDnsPreset.CLOUDFLARE -> context.getString(R.string.fw_dns_preset_cloudflare)
+        PrivateDnsPreset.GOOGLE -> context.getString(R.string.fw_dns_preset_google)
+        PrivateDnsPreset.ADGUARD -> context.getString(R.string.fw_dns_preset_adguard)
+        PrivateDnsPreset.QUAD9 -> context.getString(R.string.fw_dns_preset_quad9)
+        PrivateDnsPreset.NEXTDNS -> context.getString(R.string.fw_dns_preset_nextdns)
+        PrivateDnsPreset.CUSTOM -> context.getString(R.string.fw_dns_preset_custom)
+    }
+
     private fun buildRoutineIntent(
         context: Context,
         component: ComponentName,
@@ -185,6 +231,7 @@ object FirewallShortcuts {
         phase: RoutineEventPhase,
         token: String,
         profileId: String?,
+        dnsKey: String? = null,
     ): Intent = Intent(FirewallRoutinePolicy.ACTION_ROUTINE)
         .setPackage(context.packageName)
         .setComponent(component)
@@ -195,6 +242,9 @@ object FirewallShortcuts {
         .apply {
             if (!profileId.isNullOrBlank()) {
                 putExtra(FirewallRoutinePolicy.EXTRA_PROFILE_ID, profileId)
+            }
+            if (!dnsKey.isNullOrBlank()) {
+                putExtra(FirewallRoutinePolicy.EXTRA_DNS_KEY, dnsKey)
             }
         }
 
