@@ -27,6 +27,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -91,7 +93,12 @@ internal fun FirewallPanel(
     val scope = rememberCoroutineScope()
     val state by FirewallController.uiState.collectAsStateWithLifecycle()
     val cardBorder = if (dark) CARD_BORDER_DARK else CARD_BORDER_LIGHT
+
     var showRestoreConfirm by remember { mutableStateOf(false) }
+    var showProfilesDialog by remember { mutableStateOf(false) }
+    var editingProfileApps by remember { mutableStateOf<FirewallProfile?>(null) }
+    var showRoutinesDialog by remember { mutableStateOf(false) }
+    var durationTargetApp by remember { mutableStateOf<FirewallAppEntry?>(null) }
 
     LaunchedEffect(shizuku) {
         FirewallController.ensureInitialized(context)
@@ -99,9 +106,12 @@ internal fun FirewallPanel(
     }
 
     val controlsEnabled = state.probe.supportState.controlsEnabled && !state.store.corrupted && !state.isBusy
-
     val blockedCount = state.blockedCount
     val allowedCount = state.apps.count { it.networkState == NetworkAccessState.ALLOWED }
+    val isVietnamese = remember(context) {
+        context.resources.configuration.locales[0]?.language == "vi"
+    }
+
     val filteredApps = remember(state.apps, state.searchQuery, state.filter) {
         val q = state.searchQuery.trim().lowercase(Locale.ROOT)
         state.apps.filter { app ->
@@ -114,6 +124,20 @@ internal fun FirewallPanel(
                 app.label.lowercase(Locale.ROOT).contains(q) ||
                 app.packageName.lowercase(Locale.ROOT).contains(q)
             matchesFilter && matchesQuery
+        }
+    }
+
+    fun handleToggle(app: FirewallAppEntry, wantBlocked: Boolean) {
+        scope.launch {
+            val res = FirewallController.toggleApp(context, app.packageName, wantBlocked)
+            val msg = when {
+                res.success && wantBlocked -> context.getString(R.string.fw_msg_blocked_ok, app.label)
+                res.success && !wantBlocked -> context.getString(R.string.fw_msg_allowed_ok, app.label)
+                res.detail.startsWith("kept_by_profile:") ->
+                    context.getString(R.string.fw_msg_kept_by_profile, app.label, res.detail.removePrefix("kept_by_profile:"))
+                else -> context.getString(R.string.fw_msg_action_failed, res.detail)
+            }
+            host.showMessage(msg)
         }
     }
 
@@ -154,16 +178,112 @@ internal fun FirewallPanel(
         )
     }
 
-    fun handleToggle(app: FirewallAppEntry, wantBlocked: Boolean) {
-        scope.launch {
-            val res = FirewallController.toggleApp(context, app.packageName, wantBlocked)
-            val msg = when {
-                res.success && wantBlocked -> context.getString(R.string.fw_msg_blocked_ok, app.label)
-                res.success && !wantBlocked -> context.getString(R.string.fw_msg_allowed_ok, app.label)
-                else -> context.getString(R.string.fw_msg_action_failed, res.detail)
-            }
-            host.showMessage(msg)
-        }
+    durationTargetApp?.let { target ->
+        DurationPickerDialog(
+            app = target,
+            isActiveTempBlock = target.uid in state.store.tempBlocks.keys,
+            onDismiss = { durationTargetApp = null },
+            onApplyDuration = { mins ->
+                durationTargetApp = null
+                scope.launch {
+                    val res = FirewallController.applyBlockWithDuration(context, target.packageName, mins)
+                    val msg = if (res.success) {
+                        if (mins != null) context.getString(R.string.fw_msg_temp_blocked_ok, target.label, mins)
+                        else context.getString(R.string.fw_msg_blocked_ok, target.label)
+                    } else {
+                        context.getString(R.string.fw_msg_action_failed, res.detail)
+                    }
+                    host.showMessage(msg)
+                }
+            },
+            onUnblockNow = {
+                durationTargetApp = null
+                handleToggle(target, false)
+            },
+        )
+    }
+
+    if (showProfilesDialog) {
+        ProfilesManagerDialog(
+            store = state.store,
+            onDismiss = { showProfilesDialog = false },
+            onCreate = { name ->
+                val res = FirewallController.createProfile(context, name, emptySet())
+                res.onSuccess { p ->
+                    host.showMessage(context.getString(R.string.fw_msg_profile_created, p.name))
+                }.onFailure { err ->
+                    host.showMessage(context.getString(R.string.fw_msg_action_failed, err.message ?: "error"))
+                }
+            },
+            onRename = { id, name ->
+                FirewallController.renameProfile(context, id, name)
+            },
+            onEditApps = { profile ->
+                showProfilesDialog = false
+                editingProfileApps = profile
+            },
+            onDuplicate = { id ->
+                FirewallController.duplicateProfile(context, id)
+            },
+            onDelete = { id ->
+                scope.launch {
+                    val out = FirewallController.deleteProfile(context, id)
+                    host.showMessage(
+                        if (out.success) context.getString(R.string.fw_msg_profile_deleted)
+                        else context.getString(R.string.fw_msg_profile_partial, out.added, out.removed, out.failed),
+                    )
+                }
+            },
+            onApply = { id ->
+                scope.launch {
+                    val out = FirewallController.applyProfile(context, id)
+                    host.showMessage(
+                        if (out.success) context.getString(R.string.fw_msg_profile_applied, out.added, out.removed)
+                        else context.getString(R.string.fw_msg_profile_partial, out.added, out.removed, out.failed),
+                    )
+                }
+            },
+        )
+    }
+
+    editingProfileApps?.let { profile ->
+        ProfileAppPickerDialog(
+            profile = profile,
+            apps = state.apps,
+            onDismiss = { editingProfileApps = null },
+            onSave = { pkgs ->
+                editingProfileApps = null
+                scope.launch {
+                    val out = FirewallController.updateProfileApps(context, profile.id, pkgs)
+                    host.showMessage(
+                        if (out.success) context.getString(R.string.fw_msg_profile_saved, profile.name)
+                        else context.getString(R.string.fw_msg_profile_partial, out.added, out.removed, out.failed),
+                    )
+                }
+            },
+        )
+    }
+
+    if (showRoutinesDialog) {
+        ModesRoutinesDialog(
+            state = state,
+            onDismiss = { showRoutinesDialog = false },
+            onUpdateConfig = { updater -> FirewallController.updateRoutineConfig(context, updater) },
+        )
+    }
+
+    state.pendingRoutineConfirmation?.let { pending ->
+        RoutineConfirmationDialog(
+            pending = pending,
+            store = state.store,
+            onConfirm = {
+                scope.launch {
+                    val res = FirewallController.confirmPendingRoutine(context)
+                    host.showMessage(res)
+                }
+            },
+            onDismiss = { FirewallController.dismissPendingRoutine() },
+        )
     }
 
     BoxWithConstraints(
@@ -183,7 +303,6 @@ internal fun FirewallPanel(
         ) {
             heading()
 
-            // Compact single-row status card; shows warnings ONLY on actual errors or missing permissions.
             CompactStatusCard(
                 state = state,
                 shizuku = shizuku,
@@ -192,9 +311,20 @@ internal fun FirewallPanel(
                 onRefresh = { FirewallController.refreshAsync(context) },
                 onRestoreAll = { showRestoreConfirm = true },
                 onManageShizuku = { host.manageShizuku() },
+                onApplyProfile = { id ->
+                    scope.launch {
+                        val out = FirewallController.applyProfile(context, id)
+                        host.showMessage(
+                            if (out.success) context.getString(R.string.fw_msg_profile_applied, out.added, out.removed)
+                            else context.getString(R.string.fw_msg_profile_partial, out.added, out.removed, out.failed),
+                        )
+                    }
+                },
+                onOpenProfilesManager = { showProfilesDialog = true },
+                onOpenModesRoutines = { showRoutinesDialog = true },
             )
 
-            // Primary apps card: search, filters, and per-app switches.
+            // Primary apps card: search, filters, and per-app switches with temp-block timer button.
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(CARD_CORNER),
@@ -254,6 +384,7 @@ internal fun FirewallPanel(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .tutorialAnchor(FirewallTutorial.ANCHOR_APP_STATE)
+                                .tutorialAnchor(FirewallTutorial.ANCHOR_TEMP_BLOCK)
                                 .tutorialAnchor(FirewallTutorial.ANCHOR_APP_TOGGLE)
                                 .padding(vertical = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -273,11 +404,12 @@ internal fun FirewallPanel(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
                                 .tutorialAnchor(FirewallTutorial.ANCHOR_APP_STATE)
+                                .tutorialAnchor(FirewallTutorial.ANCHOR_TEMP_BLOCK)
                                 .tutorialAnchor(FirewallTutorial.ANCHOR_APP_TOGGLE)
                                 .padding(vertical = 12.dp),
                         )
                     } else if (isWide) {
-                        // Two-column responsive app grid on Samsung DeX / wide windows.
+                        val tourTempTargetPkg = filteredApps.firstOrNull { !it.isProtected }?.packageName
                         Column(verticalArrangement = Arrangement.spacedBy(CARD_VERTICAL_SPACING)) {
                             filteredApps.chunked(2).forEachIndexed { rowIdx, pair ->
                                 Row(
@@ -292,21 +424,22 @@ internal fun FirewallPanel(
                                                 app = app,
                                                 dark = dark,
                                                 borderColor = cardBorder,
+                                                isVietnamese = isVietnamese,
                                                 switchEnabled = switchEnabled,
                                                 isBusy = isRowBusy,
                                                 isTourTarget = rowIdx == 0 && colIdx == 0,
+                                                isTempTourTarget = app.packageName == tourTempTargetPkg,
+                                                onOpenTimer = { durationTargetApp = app },
                                                 onToggle = { wantBlocked -> handleToggle(app, wantBlocked) },
                                             )
                                         }
                                     }
-                                    if (pair.size == 1) {
-                                        Spacer(Modifier.weight(1f))
-                                    }
+                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
                                 }
                             }
                         }
                     } else {
-                        // Single-column layout on phone.
+                        val tourTempTargetPkg = filteredApps.firstOrNull { !it.isProtected }?.packageName
                         Column(verticalArrangement = Arrangement.spacedBy(CARD_VERTICAL_SPACING)) {
                             filteredApps.forEachIndexed { index, app ->
                                 val isRowBusy = state.busyPackage == app.packageName
@@ -315,9 +448,12 @@ internal fun FirewallPanel(
                                     app = app,
                                     dark = dark,
                                     borderColor = cardBorder,
+                                    isVietnamese = isVietnamese,
                                     switchEnabled = switchEnabled,
                                     isBusy = isRowBusy,
                                     isTourTarget = index == 0,
+                                    isTempTourTarget = app.packageName == tourTempTargetPkg,
+                                    onOpenTimer = { durationTargetApp = app },
                                     onToggle = { wantBlocked -> handleToggle(app, wantBlocked) },
                                 )
                             }
@@ -339,20 +475,26 @@ private fun CompactStatusCard(
     onRefresh: () -> Unit,
     onRestoreAll: () -> Unit,
     onManageShizuku: () -> Unit,
+    onApplyProfile: (String?) -> Unit,
+    onOpenProfilesManager: () -> Unit,
+    onOpenModesRoutines: () -> Unit,
 ) {
     val probe = state.probe
     val okColor = if (dark) COLOR_ALLOWED_DARK else COLOR_ALLOWED_LIGHT
     val errColor = if (dark) COLOR_BLOCKED_DARK else COLOR_BLOCKED_LIGHT
     val warnColor = if (dark) COLOR_WARN_DARK else COLOR_WARN_LIGHT
+    var profileMenuExpanded by remember { mutableStateOf(false) }
 
     val isReady = probe.supportState == FirewallSupportState.READY && !state.store.corrupted
     val statusColor = when {
+        state.store.pausedByRoutine -> warnColor
         isReady -> okColor
         probe.supportState == FirewallSupportState.PROBING -> MaterialTheme.colorScheme.primary
         else -> warnColor
     }
     val statusLabel = when {
         state.store.corrupted -> stringResource(R.string.fw_overview_unavailable)
+        state.store.pausedByRoutine -> stringResource(R.string.fw_state_paused)
         probe.supportState == FirewallSupportState.READY -> stringResource(R.string.fw_overview_ready)
         probe.supportState == FirewallSupportState.PROBING -> "…"
         else -> stringResource(R.string.fw_overview_unavailable)
@@ -394,9 +536,8 @@ private fun CompactStatusCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(CARD_PADDING),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // Single compact status + actions row.
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -436,6 +577,74 @@ private fun CompactStatusCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    Box {
+                        OutlinedButton(
+                            onClick = { profileMenuExpanded = true },
+                            modifier = Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_PROFILE),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_fw_profile),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = state.store.activeProfile?.name ?: stringResource(R.string.fw_profile_default),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = profileMenuExpanded,
+                            onDismissRequest = { profileMenuExpanded = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        stringResource(R.string.fw_profile_default),
+                                        fontWeight = if (state.store.activeProfileId == null) FontWeight.SemiBold else FontWeight.Normal,
+                                    )
+                                },
+                                onClick = {
+                                    profileMenuExpanded = false
+                                    onApplyProfile(null)
+                                },
+                            )
+                            state.store.profiles.forEach { profile ->
+                                val active = profile.id == state.store.activeProfileId
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = profile.name,
+                                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
+                                    onClick = {
+                                        profileMenuExpanded = false
+                                        onApplyProfile(profile.id)
+                                    },
+                                )
+                            }
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.fw_profile_manager_title)) },
+                                onClick = {
+                                    profileMenuExpanded = false
+                                    onOpenProfilesManager()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.fw_routines_title)) },
+                                onClick = {
+                                    profileMenuExpanded = false
+                                    onOpenModesRoutines()
+                                },
+                            )
+                        }
+                    }
+
                     OutlinedButton(
                         onClick = onRefresh,
                         enabled = !state.isBusy,
@@ -451,7 +660,12 @@ private fun CompactStatusCard(
                     }
                     Button(
                         onClick = onRestoreAll,
-                        enabled = !state.isBusy && (state.ownedRuleCount > 0 || state.store.moduleActivatedChain3),
+                        enabled = !state.isBusy && (
+                            state.ownedRuleCount > 0 ||
+                                state.store.moduleActivatedChain3 ||
+                                state.tempBlockCount > 0 ||
+                                state.store.activeProfileId != null
+                            ),
                         modifier = Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_RESTORE),
                     ) {
                         Icon(
@@ -465,13 +679,18 @@ private fun CompactStatusCard(
                 }
             }
 
-            // Show warnings strictly when an actual error, permission issue, reboot reset, or conflict exists.
             if (errorWarningText != null) {
                 WarningBanner(
                     text = errorWarningText,
                     color = if (state.store.corrupted) errColor else warnColor,
                     actionLabel = if (shizuku != ShizukuStatus.READY) stringResource(R.string.fw_action_manage_shizuku) else null,
                     onAction = if (shizuku != ShizukuStatus.READY) onManageShizuku else null,
+                )
+            }
+            if (state.pendingTempRestoreCount > 0) {
+                WarningBanner(
+                    text = stringResource(R.string.fw_notice_temp_pending_restore, state.pendingTempRestoreCount),
+                    color = warnColor,
                 )
             }
             if (state.bootResetDetected) {
@@ -558,9 +777,12 @@ private fun AppRuleRow(
     app: FirewallAppEntry,
     dark: Boolean,
     borderColor: Color,
+    isVietnamese: Boolean,
     switchEnabled: Boolean,
     isBusy: Boolean,
     isTourTarget: Boolean,
+    isTempTourTarget: Boolean,
+    onOpenTimer: () -> Unit,
     onToggle: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
@@ -610,7 +832,7 @@ private fun AppRuleRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (iconBitmap != null) {
@@ -659,6 +881,26 @@ private fun AppRuleRow(
                     overflow = TextOverflow.Ellipsis,
                 )
 
+                // Compact remaining countdown line for temporary blocks.
+                if (app.tempBlockPendingRestore) {
+                    Text(
+                        text = stringResource(R.string.fw_temp_pending_restore),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (dark) COLOR_WARN_DARK else COLOR_WARN_LIGHT,
+                        fontWeight = FontWeight.Medium,
+                    )
+                } else if (app.tempBlockRemainingMs != null) {
+                    Text(
+                        text = stringResource(
+                            R.string.fw_temp_remaining,
+                            FirewallRulePolicy.formatRemainingCompact(app.tempBlockRemainingMs, isVietnamese),
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+
                 @OptIn(ExperimentalLayoutApi::class)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -670,11 +912,28 @@ private fun AppRuleRow(
                         background = stateColor.copy(alpha = 0.14f),
                         modifier = if (isTourTarget) Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_APP_STATE) else Modifier,
                     )
-                    if (app.managedByModule) {
+                    if (RuleSource.TEMPORARY in app.sources) {
                         StatePill(
-                            text = stringResource(R.string.fw_badge_owned),
+                            text = stringResource(R.string.fw_source_temp),
                             color = MaterialTheme.colorScheme.primary,
                             background = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                        )
+                    }
+                    if (RuleSource.PROFILE in app.sources || RuleSource.AUTOMATION in app.sources) {
+                        StatePill(
+                            text = stringResource(
+                                if (RuleSource.AUTOMATION in app.sources) R.string.fw_source_routine
+                                else R.string.fw_source_profile,
+                            ),
+                            color = MaterialTheme.colorScheme.secondary,
+                            background = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                        )
+                    }
+                    if (RuleSource.MANUAL in app.sources && app.managedByModule) {
+                        StatePill(
+                            text = stringResource(R.string.fw_source_manual),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            background = MaterialTheme.colorScheme.surfaceVariant,
                         )
                     }
                     if (app.foreignRule) {
@@ -732,12 +991,30 @@ private fun AppRuleRow(
             if (isBusy) {
                 CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
             } else {
-                Switch(
-                    checked = app.networkState == NetworkAccessState.BLOCKED,
-                    onCheckedChange = onToggle,
-                    enabled = switchEnabled,
-                    modifier = if (isTourTarget) Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_APP_TOGGLE) else Modifier,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!app.isProtected) {
+                        IconButton(
+                            onClick = onOpenTimer,
+                            enabled = switchEnabled,
+                            modifier = (if (isTempTourTarget) Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_TEMP_BLOCK) else Modifier)
+                                .size(36.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_fw_timer),
+                                contentDescription = stringResource(R.string.fw_cd_temp_block),
+                                tint = if (RuleSource.TEMPORARY in app.sources) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = app.networkState == NetworkAccessState.BLOCKED,
+                        onCheckedChange = onToggle,
+                        enabled = switchEnabled,
+                        modifier = if (isTourTarget) Modifier.tutorialAnchor(FirewallTutorial.ANCHOR_APP_TOGGLE) else Modifier,
+                    )
+                }
             }
         }
     }

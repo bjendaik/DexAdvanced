@@ -1,6 +1,7 @@
 package com.dexadvanced.lab.firewall
 
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
@@ -39,16 +40,29 @@ import org.json.JSONObject
 
 class FirewallFeatureEntry : ModularFeature {
     override val id: String = FirewallController.MODULE_ID
+    @Volatile private var hostAppContext: Context? = null
 
     override fun tutorial(context: Context): TutorialGuide =
         FirewallTutorial.buildGuide(context)
 
+    override fun handlesIntent(intent: Intent): Boolean {
+        val ctx = hostAppContext ?: return false
+        return FirewallController.handleIncomingIntent(ctx, intent)
+    }
+
     override fun onHostCreate(host: HostContext, savedInstanceState: Bundle?) {
+        hostAppContext = host.activity.applicationContext
         FirewallController.ensureInitialized(host.activity)
+        host.activity.intent?.let { FirewallController.handleIncomingIntent(host.activity, it) }
     }
 
     override fun onHostResume(host: HostContext) {
-        FirewallController.ensureInitialized(host.activity)
+        hostAppContext = host.activity.applicationContext
+        FirewallController.onHostResume(host.activity)
+    }
+
+    override fun onHostPause(host: HostContext) {
+        FirewallController.onHostPause()
     }
 
     override fun onShizukuChanged(context: Context, status: ShizukuStatus) {

@@ -1,7 +1,9 @@
 package com.dexadvanced.firewall
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.BitmapFactory
+import android.os.SystemClock
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.dexadvanced.firewall.FirewallRuleEngine.withEvent
@@ -12,11 +14,14 @@ import com.dexadvanced.shizuku.ShizukuAccess
 import com.dexadvanced.shizuku.ShizukuStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -24,15 +29,18 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Coordinates Firewall state, serialized Shizuku mutations, strict pre/post verification,
- * CoreServices RecoveryRegistry integration, and diagnostic export.
+ * Coordinates Firewall state, unified rule sources (manual, temp block, profiles, Modes & Routines),
+ * serialized Shizuku mutations with write-ahead journaling & strict pre/post verification,
+ * CoreServices RecoveryRegistry integration, dynamic shortcuts, and compact 12-line diagnostics.
  */
 object FirewallController {
     const val MODULE_ID = FirewallClient.MODULE_ID
+    private const val EXPIRY_TICK_MS = 15_000L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val opMutex = Mutex()
@@ -40,16 +48,71 @@ object FirewallController {
     private val recoveryRegistered = AtomicBoolean(false)
     private val iconCache = ConcurrentHashMap<String, ImageBitmap>()
 
+    private var tickerJob: Job? = null
+    @Volatile private var lastRoutineKey: String = ""
+    @Volatile private var lastRoutineAtMs: Long = 0L
+    @Volatile private var pendingAuthorizedRoutine: FirewallRoutinePolicy.ValidationResult.Authorized? = null
+
     private val _uiState = MutableStateFlow(FirewallUiState())
     val uiState: StateFlow<FirewallUiState> = _uiState.asStateFlow()
+
+    data class ToggleOutcome(val success: Boolean, val detail: String)
+    data class DiffApplyOutcome(val success: Boolean, val added: Int, val removed: Int, val failed: Int, val detail: String)
+    data class RestoreOutcome(val success: Boolean, val restoredCount: Int, val failedCount: Int, val message: String)
 
     fun ensureInitialized(context: Context) {
         val app = context.applicationContext ?: context
         registerRecoveryProvider()
         if (initialized.compareAndSet(false, true)) {
-            val loaded = FirewallStore.load(app)
-            _uiState.update { it.copy(store = loaded) }
-            scope.launch { refreshAll(app) }
+            var loaded = FirewallStore.load(app)
+            if (loaded.routineConfig.enabled && loaded.routineConfig.shortcutToken.isBlank()) {
+                loaded = loaded.copy(routineConfig = loaded.routineConfig.copy(shortcutToken = newToken()))
+                FirewallStore.save(app, loaded)
+            }
+            val shortcutAvail = FirewallShortcuts.isAvailable(app)
+            val published = if (shortcutAvail) FirewallShortcuts.sync(app, loaded) else 0
+            _uiState.update {
+                it.copy(
+                    store = loaded,
+                    shortcutAvailable = shortcutAvail,
+                    publishedShortcutCount = published,
+                    nowElapsedMs = SystemClock.elapsedRealtime(),
+                )
+            }
+            scope.launch {
+                refreshAll(app)
+                executePendingRoutineIfAny(app)
+            }
+        }
+        startExpiryTicker(app)
+    }
+
+    fun onHostResume(context: Context) {
+        val app = context.applicationContext ?: context
+        ensureInitialized(app)
+        startExpiryTicker(app)
+        scope.launch {
+            checkTempBlockExpiries(app)
+            executePendingRoutineIfAny(app)
+        }
+    }
+
+    fun onHostPause() {
+        tickerJob?.cancel()
+        tickerJob = null
+    }
+
+    private fun startExpiryTicker(app: Context) {
+        if (tickerJob?.isActive == true) return
+        tickerJob = scope.launch {
+            while (isActive) {
+                delay(EXPIRY_TICK_MS)
+                val nowElapsed = SystemClock.elapsedRealtime()
+                _uiState.update { it.copy(nowElapsedMs = nowElapsed) }
+                if (_uiState.value.store.tempBlocks.isNotEmpty()) {
+                    checkTempBlockExpiries(app)
+                }
+            }
         }
     }
 
@@ -81,25 +144,44 @@ object FirewallController {
         return bitmap
     }
 
+    // -------------------------------------------------------------------------
+    // Refresh & Live Probe
+    // -------------------------------------------------------------------------
+
     suspend fun refreshAll(context: Context): FirewallProbeResult = opMutex.withLock {
         val app = context.applicationContext ?: context
-        val store = FirewallStore.load(app)
-        _uiState.update { it.copy(isBusy = true, store = store) }
+        var store = FirewallStore.load(app)
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val nowWall = System.currentTimeMillis()
+        _uiState.update { it.copy(isBusy = true, store = store, nowElapsedMs = nowElapsed) }
         try {
             val shizukuStatus = ShizukuAccess.status()
             if (shizukuStatus != ShizukuStatus.READY) {
                 val mapped = mapShizukuState(shizukuStatus)
+                // Evaluate expired temp rules locally even when Shizuku is disconnected so UI shows "Pending restore".
+                val eval = FirewallRulePolicy.evaluateTempBlocks(store.tempBlocks, store.bootId, nowElapsed, nowWall)
+                if (eval.expiredRules.isNotEmpty()) {
+                    val updatedTemp = LinkedHashMap(store.tempBlocks)
+                    for (rule in eval.expiredRules) {
+                        updatedTemp[rule.uid] = rule.copy(pendingRestore = true)
+                    }
+                    store = store.copy(tempBlocks = updatedTemp)
+                    FirewallStore.save(app, store)
+                }
                 val probe = FirewallProbeResult(
                     supportState = mapped,
                     detail = shizukuStatus.name,
-                    probedAtMs = System.currentTimeMillis(),
+                    probedAtMs = nowWall,
                 )
                 _uiState.update {
                     it.copy(
                         probe = probe,
+                        store = store,
+                        apps = it.apps.map { entry -> recomputeAppState(entry, probe, store, app.packageName, nowElapsed, nowWall) },
                         isBusy = false,
                         busyPackage = null,
-                        lastRefreshMs = probe.probedAtMs,
+                        lastRefreshMs = nowWall,
+                        nowElapsedMs = nowElapsed,
                     )
                 }
                 return@withLock probe
@@ -112,24 +194,54 @@ object FirewallController {
                 chain3Enabled = probe.chain3Enabled,
                 bpfBlockedUids = probe.trafficController.blockedUids,
             )
+
+            // Handle temp blocks whose bootId changed (Android already cleared chain3 on reboot).
+            val eval = FirewallRulePolicy.evaluateTempBlocks(store.tempBlocks, probe.bootId, nowElapsed, nowWall)
+            if (eval.rebootClearedRules.isNotEmpty()) {
+                val nextTemp = LinkedHashMap(store.tempBlocks)
+                for (r in eval.rebootClearedRules) {
+                    nextTemp.remove(r.uid)
+                    store = store.withEvent(
+                        FirewallAuditEvent(nowWall, "TEMP_REBOOT_CLEARED", r.packageName, r.uid, "CLEARED_ON_REBOOT", "${r.durationMinutes}m"),
+                    )
+                }
+                store = store.copy(tempBlocks = nextTemp)
+                FirewallStore.save(app, store)
+            }
+
             val appsJson = FirewallClient.listInstalledApps(app)
             val apps = if (appsJson != null) {
-                parseApps(appsJson, probe, store, app.packageName)
+                parseApps(appsJson, probe, store, app.packageName, nowElapsed, nowWall)
             } else {
                 _uiState.value.apps.map { old ->
-                    recomputeAppState(old, probe, store, app.packageName)
+                    recomputeAppState(old, probe, store, app.packageName, nowElapsed, nowWall)
                 }
             }
 
+            // Re-sync expired temp rules now that Shizuku is READY.
+            var latestProbe = probe
+            if (eval.expiredRules.isNotEmpty() && probe.supportState == FirewallSupportState.READY) {
+                store = processExpiredTempRulesLocked(app, store, probe, apps, eval.expiredRules, nowElapsed, nowWall)
+                latestProbe = runProbeLocked(app, store)
+            }
+
+            val refreshedApps = apps.map { recomputeAppState(it, latestProbe, store, app.packageName, nowElapsed, nowWall) }
+                .sortedWith(appComparator())
+            val shortcutAvail = FirewallShortcuts.isAvailable(app)
+            val published = if (shortcutAvail) FirewallShortcuts.sync(app, store) else 0
+
             _uiState.update {
                 it.copy(
-                    probe = probe,
-                    apps = apps,
+                    probe = latestProbe,
+                    apps = refreshedApps,
                     store = store,
                     bootResetDetected = bootReset,
+                    shortcutAvailable = shortcutAvail,
+                    publishedShortcutCount = published,
                     isBusy = false,
                     busyPackage = null,
-                    lastRefreshMs = System.currentTimeMillis(),
+                    lastRefreshMs = nowWall,
+                    nowElapsedMs = nowElapsed,
                 )
             }
             probe
@@ -138,260 +250,713 @@ object FirewallController {
             val fallback = FirewallProbeResult(
                 supportState = FirewallSupportState.SERVICE_BIND_FAILED,
                 detail = t.javaClass.simpleName,
-                probedAtMs = System.currentTimeMillis(),
+                probedAtMs = nowWall,
             )
-            _uiState.update { it.copy(probe = fallback, isBusy = false, busyPackage = null) }
+            _uiState.update { it.copy(probe = fallback, isBusy = false, busyPackage = null, nowElapsedMs = nowElapsed) }
             fallback
         }
     }
 
-    data class ToggleOutcome(val success: Boolean, val detail: String)
+    // -------------------------------------------------------------------------
+    // Per-App Manual & Temporary Blocking
+    // -------------------------------------------------------------------------
 
     suspend fun toggleApp(
         context: Context,
         packageName: String,
         wantBlocked: Boolean,
+    ): ToggleOutcome {
+        return if (wantBlocked) {
+            applyBlockWithDuration(context, packageName, durationMinutes = null)
+        } else {
+            unblockAppAllSources(context, packageName)
+        }
+    }
+
+    /**
+     * Blocks [packageName] manually (`durationMinutes == null`) or temporarily (`durationMinutes > 0`).
+     * Updates or extends an active temporary block without losing other rule sources.
+     */
+    suspend fun applyBlockWithDuration(
+        context: Context,
+        packageName: String,
+        durationMinutes: Int?,
     ): ToggleOutcome = opMutex.withLock {
         val app = context.applicationContext ?: context
-        val currentState = _uiState.value
-        val targetApp = currentState.apps.firstOrNull { it.packageName == packageName }
+        val targetApp = _uiState.value.apps.firstOrNull { it.packageName == packageName }
             ?: return@withLock ToggleOutcome(false, "app_not_found")
+        if (durationMinutes != null && !FirewallRulePolicy.isValidCustomDuration(durationMinutes)) {
+            return@withLock ToggleOutcome(false, "invalid_duration")
+        }
 
         _uiState.update { it.copy(isBusy = true, busyPackage = packageName) }
         try {
-            val shizukuStatus = ShizukuAccess.status()
-            if (shizukuStatus != ShizukuStatus.READY) {
-                return@withLock finishWithMessage(app, false, "shizuku_${shizukuStatus.name.lowercase()}")
+            if (ShizukuAccess.status() != ShizukuStatus.READY) {
+                return@withLock finishWithMessage(false, "shizuku_${ShizukuAccess.status().name.lowercase()}")
             }
-
             var store = FirewallStore.load(app)
             val preProbe = runProbeLocked(app, store)
-            val preApp = recomputeAppState(targetApp, preProbe, store, app.packageName)
-            val decision = FirewallRuleEngine.planBlockApp(preApp, preProbe, store, wantBlocked)
+            val nowElapsed = SystemClock.elapsedRealtime()
+            val nowWall = System.currentTimeMillis()
+            val preApp = recomputeAppState(targetApp, preProbe, store, app.packageName, nowElapsed, nowWall)
+            val decision = FirewallRuleEngine.planBlockApp(preApp, preProbe, store, wantBlocked = true)
             if (!decision.allowed) {
                 store = store.withEvent(
-                    FirewallAuditEvent(
-                        timestampMs = System.currentTimeMillis(),
-                        action = if (wantBlocked) "BLOCK_REFUSED" else "ALLOW_REFUSED",
-                        packageName = packageName,
-                        uid = targetApp.uid,
-                        result = "DENIED",
-                        detail = decision.reason,
-                    ),
+                    FirewallAuditEvent(nowWall, "BLOCK_REFUSED", packageName, targetApp.uid, "DENIED", decision.reason),
                 )
                 FirewallStore.save(app, store)
-                _uiState.update { it.copy(probe = preProbe, store = store) }
-                return@withLock finishWithMessage(app, false, decision.reason)
+                _uiState.update { it.copy(probe = preProbe, store = store, nowElapsedMs = nowElapsed) }
+                return@withLock finishWithMessage(false, decision.reason)
             }
 
-            val useUserFlag = preProbe.help.supportsUserFlag && preApp.userId != 0
-            val initialPkgState = FirewallClient.readPackageFirewallState(
-                app,
-                preApp.packageName,
-                preApp.userId,
-                preApp.uid,
-                useUserFlag,
-            )
-            val initialPkgEnabled = initialPkgState?.afterPkgEnabled ?: true
-            val initialChain3 = preProbe.chain3Enabled ?: false
-            val journalBeforeAction = store
-            var activatedChain3Now = false
+            // If paused by routine, applying an explicit user block resumes the firewall cleanly first.
+            if (store.pausedByRoutine) {
+                store = store.copy(pausedByRoutine = false)
+            }
 
-            // Write-ahead recovery journal BEFORE mutating any system firewall rule.
-            if (wantBlocked) {
-                val pendingNowMs = System.currentTimeMillis()
-                val existingRule = store.ownedRules[preApp.uid]
-                val pendingRule = OwnedRule(
-                    uid = preApp.uid,
-                    userId = preApp.userId,
-                    packageName = preApp.packageName,
-                    label = preApp.label,
-                    initialEnabled = existingRule?.initialEnabled ?: initialPkgEnabled,
-                    appliedAtMs = pendingNowMs,
-                    verified = false,
+            val wasAlreadyBlockedInBpf = preApp.uid in preProbe.trafficController.blockedUids && preProbe.chain3Enabled == true
+            val applyResult = if (!wasAlreadyBlockedInBpf) {
+                applySingleUidBlockLocked(app, preApp, preProbe, store, decision.needsEnableChain3)
+            } else {
+                Pair(true, store to "already_blocked")
+            }
+
+            val (ok, updatedAndDetail) = applyResult
+            store = updatedAndDetail.first
+            val detail = updatedAndDetail.second
+            if (!ok) {
+                val postProbe = runProbeLocked(app, store)
+                updateUiAfterMutation(app, postProbe, store, nowElapsed, nowWall, packageName, detail)
+                return@withLock finishWithMessage(false, detail)
+            }
+
+            store = if (durationMinutes != null) {
+                val tempRule = FirewallRulePolicy.createTempBlockRule(
+                    app = preApp,
+                    durationMinutes = durationMinutes,
+                    bootId = preProbe.bootId,
+                    nowElapsedMs = nowElapsed,
+                    nowWallMs = nowWall,
                 )
-                val walStore = store.copy(
-                    bootId = preProbe.bootId.ifBlank { store.bootId },
-                    initialChain3Enabled = store.initialChain3Enabled ?: initialChain3,
-                    moduleActivatedChain3 = store.moduleActivatedChain3 || decision.needsEnableChain3,
-                    ownedRules = store.ownedRules + (preApp.uid to pendingRule),
+                store.copy(
+                    tempBlocks = store.tempBlocks + (preApp.uid to tempRule),
                 ).withEvent(
-                    FirewallAuditEvent(
-                        timestampMs = pendingNowMs,
-                        action = "BLOCK_PENDING",
-                        packageName = preApp.packageName,
-                        uid = preApp.uid,
-                        result = "JOURNALED",
-                        detail = "enable_chain3=${decision.needsEnableChain3}",
-                    ),
+                    FirewallAuditEvent(nowWall, "TEMP_BLOCK", packageName, preApp.uid, "VERIFIED", "${durationMinutes}m"),
                 )
-                if (FirewallStore.save(app, walStore).isFailure) {
-                    return@withLock finishWithMessage(app, false, "journal_write_failed")
-                }
-                store = walStore
+            } else {
+                // Switching to manual block clears any temporary timer for the same UID.
+                store.copy(
+                    manualBlockedUids = store.manualBlockedUids + preApp.uid,
+                    tempBlocks = store.tempBlocks - preApp.uid,
+                )
             }
 
-            if (decision.needsEnableChain3) {
-                val enableReply = FirewallClient.setChain3Enabled(app, true)
-                if (enableReply == null || enableReply.exitCode != 0 || enableReply.afterChain3 != true) {
-                    val detail = "chain3_enable_failed:${enableReply?.output ?: "no_reply"}"
-                    // Roll back pending journal only if chain3 is confirmed still disabled and no prior owned rule existed.
-                    store = if (enableReply?.afterChain3 == false && preApp.uid !in journalBeforeAction.ownedRules) {
-                        journalBeforeAction
-                    } else {
-                        store
-                    }.withEvent(
-                        FirewallAuditEvent(
-                            timestampMs = System.currentTimeMillis(),
-                            action = "ENABLE_CHAIN3",
-                            packageName = packageName,
-                            uid = preApp.uid,
-                            result = "FAILED",
-                            detail = detail,
-                        ),
-                    )
-                    FirewallStore.save(app, store)
-                    return@withLock finishWithMessage(app, false, detail)
-                }
-                activatedChain3Now = true
+            FirewallStore.save(app, store)
+            val postProbe = runProbeLocked(app, store)
+            updateUiAfterMutation(app, postProbe, store, nowElapsed, nowWall, packageName, "")
+            finishWithMessage(true, detail)
+        } catch (t: Throwable) {
+            DiagnosticLog.report(app, MODULE_ID, "block:$packageName", t)
+            finishWithMessage(false, t.javaClass.simpleName)
+        } finally {
+            _uiState.update { it.copy(isBusy = false, busyPackage = null) }
+        }
+    }
+
+    /**
+     * Explicit user unblock: clears manual + temp block sources.
+     * If the app is STILL in the active profile, keeps the profile block active and informs clearly!
+     */
+    private suspend fun unblockAppAllSources(context: Context, packageName: String): ToggleOutcome = opMutex.withLock {
+        val app = context.applicationContext ?: context
+        val targetApp = _uiState.value.apps.firstOrNull { it.packageName == packageName }
+            ?: return@withLock ToggleOutcome(false, "app_not_found")
+        _uiState.update { it.copy(isBusy = true, busyPackage = packageName) }
+        try {
+            if (ShizukuAccess.status() != ShizukuStatus.READY) {
+                return@withLock finishWithMessage(false, "shizuku_${ShizukuAccess.status().name.lowercase()}")
+            }
+            var store = FirewallStore.load(app)
+            val preProbe = runProbeLocked(app, store)
+            val nowElapsed = SystemClock.elapsedRealtime()
+            val nowWall = System.currentTimeMillis()
+            val preApp = recomputeAppState(targetApp, preProbe, store, app.packageName, nowElapsed, nowWall)
+            val decision = FirewallRuleEngine.planBlockApp(preApp, preProbe, store, wantBlocked = false)
+            if (!decision.allowed) {
+                store = store.withEvent(
+                    FirewallAuditEvent(nowWall, "ALLOW_REFUSED", packageName, targetApp.uid, "DENIED", decision.reason),
+                )
+                FirewallStore.save(app, store)
+                _uiState.update { it.copy(probe = preProbe, store = store, nowElapsedMs = nowElapsed) }
+                return@withLock finishWithMessage(false, decision.reason)
             }
 
-            // Execute per-package rule mutation (`false` = block, `true` = allow).
-            val targetEnabled = !wantBlocked
-            val reply = FirewallClient.setPackageNetworkingEnabled(
-                app,
-                preApp.packageName,
-                preApp.userId,
-                preApp.uid,
-                targetEnabled,
-                useUserFlag,
+            // Clear manual and temp sources first in memory.
+            val activeProfile = store.activeProfile
+            val keptProfileName = activeProfile?.takeIf { packageName in it.blockedPackages && !store.pausedByRoutine }?.name
+            store = store.copy(
+                manualBlockedUids = store.manualBlockedUids - preApp.uid,
+                tempBlocks = store.tempBlocks - preApp.uid,
             )
-            if (reply == null) {
-                // Roll back chain3 if we just enabled it and nothing else was added.
-                if (activatedChain3Now && journalBeforeAction.ownedRules.isEmpty()) {
-                    val rb = FirewallClient.setChain3Enabled(app, false)
-                    if (rb != null && rb.afterChain3 == false) {
-                        store = journalBeforeAction
-                        FirewallStore.save(app, store)
-                    }
-                }
-                return@withLock finishWithMessage(app, false, "service_unavailable")
-            }
 
-            val verify = FirewallRuleEngine.verifyEffectiveState(
-                uid = preApp.uid,
-                chain3Enabled = reply.afterChain3,
-                packageNetworkingEnabled = reply.afterPkgEnabled,
-                trafficController = reply.afterTc,
-            )
-            val expectedState = if (wantBlocked) NetworkAccessState.BLOCKED else NetworkAccessState.ALLOWED
-            val nowMs = System.currentTimeMillis()
-
-            if (!verify.verified || verify.state != expectedState) {
-                // Never claim success if post-state verification fails or mismatches!
-                var rollbackClean = false
-                if (activatedChain3Now && journalBeforeAction.ownedRules.isEmpty()) {
-                    val rb = FirewallClient.setChain3Enabled(app, false)
-                    rollbackClean = rb != null && rb.afterChain3 == false && preApp.uid !in rb.afterTc.blockedUids
-                }
-                val baseAfterFailure = if (wantBlocked && rollbackClean && preApp.uid !in journalBeforeAction.ownedRules) {
-                    journalBeforeAction
-                } else {
-                    store
-                }
-                store = baseAfterFailure.withEvent(
-                    FirewallAuditEvent(
-                        timestampMs = nowMs,
-                        action = if (wantBlocked) "BLOCK" else "ALLOW",
-                        packageName = preApp.packageName,
-                        uid = preApp.uid,
-                        result = "UNVERIFIED",
-                        detail = verify.detail,
-                    ),
+            if (keptProfileName != null) {
+                store = store.withEvent(
+                    FirewallAuditEvent(nowWall, "ALLOW_KEPT_BY_PROFILE", packageName, preApp.uid, "RETAINED", keptProfileName),
                 )
                 FirewallStore.save(app, store)
                 val postProbe = runProbeLocked(app, store)
-                _uiState.update {
-                    it.copy(
-                        probe = postProbe,
-                        store = store,
-                        apps = it.apps.map { entry ->
-                            if (entry.packageName == packageName) {
-                                recomputeAppState(entry, postProbe, store, app.packageName)
-                                    .copy(lastError = verify.detail, lastVerifiedAtMs = nowMs)
-                            } else {
-                                recomputeAppState(entry, postProbe, store, app.packageName)
-                            }
-                        },
-                    )
-                }
-                return@withLock finishWithMessage(app, false, "verification_failed:${verify.detail}")
+                updateUiAfterMutation(app, postProbe, store, nowElapsed, nowWall, packageName, "")
+                return@withLock finishWithMessage(false, "kept_by_profile:$keptProfileName")
             }
 
-            store = if (wantBlocked) {
-                FirewallRuleEngine.recordRuleApplied(
+            val (ok, updatedAndDetail) = applySingleUidUnblockLocked(app, preApp, preProbe, store)
+            store = updatedAndDetail.first
+            val detail = updatedAndDetail.second
+            if (ok) {
+                store = maybeDisableChain3IfEmptyLocked(app, store, preProbe.trafficController.blockedUids - preApp.uid, nowWall)
+            }
+            FirewallStore.save(app, store)
+            val postProbe = runProbeLocked(app, store)
+            updateUiAfterMutation(app, postProbe, store, nowElapsed, nowWall, packageName, if (ok) "" else detail)
+            finishWithMessage(ok, detail)
+        } catch (t: Throwable) {
+            DiagnosticLog.report(app, MODULE_ID, "unblock:$packageName", t)
+            finishWithMessage(false, t.javaClass.simpleName)
+        } finally {
+            _uiState.update { it.copy(isBusy = false, busyPackage = null) }
+        }
+    }
+
+    /** Checks temporary block expirations and restores network ONLY if no other rule source blocks the UID. */
+    suspend fun checkTempBlockExpiries(context: Context) = opMutex.withLock {
+        val app = context.applicationContext ?: context
+        var store = FirewallStore.load(app)
+        if (store.tempBlocks.isEmpty() || store.corrupted) return@withLock
+
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val nowWall = System.currentTimeMillis()
+        val currentBoot = _uiState.value.probe.bootId.ifBlank { store.bootId }
+        val eval = FirewallRulePolicy.evaluateTempBlocks(store.tempBlocks, currentBoot, nowElapsed, nowWall)
+        if (eval.rebootClearedRules.isNotEmpty()) {
+            val nextTemp = LinkedHashMap(store.tempBlocks)
+            for (r in eval.rebootClearedRules) {
+                nextTemp.remove(r.uid)
+                store = store.withEvent(
+                    FirewallAuditEvent(nowWall, "TEMP_REBOOT_CLEARED", r.packageName, r.uid, "CLEARED_ON_REBOOT", "${r.durationMinutes}m"),
+                )
+            }
+            store = store.copy(tempBlocks = nextTemp)
+            FirewallStore.save(app, store)
+        }
+        if (eval.expiredRules.isEmpty()) {
+            _uiState.update {
+                it.copy(
                     store = store,
-                    bootId = preProbe.bootId,
-                    initialChain3BeforeAction = initialChain3,
-                    moduleJustActivatedChain3 = activatedChain3Now,
-                    app = preApp,
-                    initialPackageEnabled = initialPkgEnabled,
-                    nowMs = nowMs,
+                    nowElapsedMs = nowElapsed,
+                    apps = if (eval.rebootClearedRules.isNotEmpty()) {
+                        it.apps.map { entry -> recomputeAppState(entry, it.probe, store, app.packageName, nowElapsed, nowWall) }
+                    } else {
+                        it.apps
+                    },
+                )
+            }
+            return@withLock
+        }
+
+        if (ShizukuAccess.status() != ShizukuStatus.READY) {
+            val nextTemp = LinkedHashMap(store.tempBlocks)
+            var changed = false
+            for (rule in eval.expiredRules) {
+                if (!rule.pendingRestore) {
+                    nextTemp[rule.uid] = rule.copy(pendingRestore = true)
+                    changed = true
+                }
+            }
+            if (changed) {
+                store = store.copy(tempBlocks = nextTemp).withEvent(
+                    FirewallAuditEvent(nowWall, "TEMP_EXPIRE_PENDING", "", -1, "SHIZUKU_MISSING", "count=${eval.expiredRules.size}"),
+                )
+                FirewallStore.save(app, store)
+            }
+            _uiState.update {
+                it.copy(
+                    store = store,
+                    nowElapsedMs = nowElapsed,
+                    apps = it.apps.map { entry -> recomputeAppState(entry, it.probe, store, app.packageName, nowElapsed, nowWall) },
+                )
+            }
+            return@withLock
+        }
+
+        val probe = runProbeLocked(app, store)
+        if (probe.supportState != FirewallSupportState.READY) {
+            val nextTemp = LinkedHashMap(store.tempBlocks)
+            for (rule in eval.expiredRules) {
+                nextTemp[rule.uid] = rule.copy(pendingRestore = true)
+            }
+            store = store.copy(tempBlocks = nextTemp)
+            FirewallStore.save(app, store)
+            _uiState.update { it.copy(probe = probe, store = store, nowElapsedMs = nowElapsed) }
+            return@withLock
+        }
+
+        store = processExpiredTempRulesLocked(app, store, probe, _uiState.value.apps, eval.expiredRules, nowElapsed, nowWall)
+        val postProbe = runProbeLocked(app, store)
+        _uiState.update {
+            it.copy(
+                probe = postProbe,
+                store = store,
+                nowElapsedMs = nowElapsed,
+                apps = it.apps.map { entry -> recomputeAppState(entry, postProbe, store, app.packageName, nowElapsed, nowWall) }
+                    .sortedWith(appComparator()),
+            )
+        }
+    }
+
+    private suspend fun processExpiredTempRulesLocked(
+        app: Context,
+        initialStore: FirewallStoreState,
+        probe: FirewallProbeResult,
+        apps: List<FirewallAppEntry>,
+        expiredRules: List<TempBlockRule>,
+        nowElapsed: Long,
+        nowWall: Long,
+    ): FirewallStoreState {
+        var store = initialStore
+        val appsByUid = apps.associateBy { it.uid }
+        var didUnblock = false
+
+        for (rule in expiredRules) {
+            val canUnblock = FirewallRulePolicy.canUnblockAfterRemovingSource(
+                uid = rule.uid,
+                packageName = rule.packageName,
+                store = store,
+                removingSource = RuleSource.TEMPORARY,
+            )
+            if (!canUnblock || store.pausedByRoutine) {
+                store = store.copy(tempBlocks = store.tempBlocks - rule.uid).withEvent(
+                    FirewallAuditEvent(nowWall, "TEMP_EXPIRED", rule.packageName, rule.uid, "RETAINED", "other_source_active"),
+                )
+                continue
+            }
+
+            val entry = appsByUid[rule.uid] ?: FirewallAppEntry(
+                packageName = rule.packageName,
+                label = rule.label,
+                uid = rule.uid,
+                userId = rule.userId,
+                appId = FirewallSafetyPolicy.appIdOf(rule.uid),
+            )
+            val (ok, res) = applySingleUidUnblockLocked(app, entry, probe, store)
+            store = res.first
+            if (ok) {
+                didUnblock = true
+                store = store.copy(tempBlocks = store.tempBlocks - rule.uid).withEvent(
+                    FirewallAuditEvent(nowWall, "TEMP_EXPIRED", rule.packageName, rule.uid, "VERIFIED", "auto_unblocked"),
                 )
             } else {
-                FirewallRuleEngine.recordRuleRemoved(
-                    store = store,
-                    uid = preApp.uid,
-                    packageName = preApp.packageName,
-                    nowMs = nowMs,
+                store = store.copy(tempBlocks = store.tempBlocks + (rule.uid to rule.copy(pendingRestore = true))).withEvent(
+                    FirewallAuditEvent(nowWall, "TEMP_EXPIRED", rule.packageName, rule.uid, "PENDING_RESTORE", res.second),
                 )
             }
+        }
 
-            // If user just unblocked the very last module-owned rule and module turned chain3 on, restore chain3 off.
-            if (!wantBlocked && store.ownedRules.isEmpty()) {
-                val restorePlan = FirewallRuleEngine.planRestoreAll(store, reply.afterTc.blockedUids)
-                if (restorePlan.disableChain3AfterRestore) {
-                    val disableReply = FirewallClient.setChain3Enabled(app, false)
-                    if (disableReply != null && disableReply.afterChain3 == false) {
-                        store = store.copy(
-                            moduleActivatedChain3 = false,
-                            initialChain3Enabled = null,
-                            bootId = "",
-                        ).withEvent(
-                            FirewallAuditEvent(
-                                timestampMs = nowMs,
-                                action = "DISABLE_CHAIN3",
-                                result = "VERIFIED",
-                                detail = "no_owned_rules_remaining",
-                            ),
-                        )
-                    }
+        if (didUnblock) {
+            val postProbe = runProbeLocked(app, store)
+            store = maybeDisableChain3IfEmptyLocked(app, store, postProbe.trafficController.blockedUids, nowWall)
+        }
+        FirewallStore.save(app, store)
+        return store
+    }
+
+    // -------------------------------------------------------------------------
+    // Profile Management (Diff-Based Switching)
+    // -------------------------------------------------------------------------
+
+    fun createProfile(context: Context, rawName: String, blockedPackages: Set<String>): Result<FirewallProfile> {
+        val app = context.applicationContext ?: context
+        val name = FirewallRulePolicy.sanitizeProfileName(rawName)
+        if (name.isEmpty()) return Result.failure(IllegalArgumentException("empty_name"))
+        val current = FirewallStore.load(app)
+        if (current.profiles.size >= FirewallStoreState.MAX_PROFILES) {
+            return Result.failure(IllegalStateException("max_profiles"))
+        }
+        val now = System.currentTimeMillis()
+        val safePkgs = blockedPackages.filterTo(LinkedHashSet()) { FirewallCommandParser.isValidPackageName(it) }
+        val profile = FirewallProfile(
+            id = UUID.randomUUID().toString(),
+            name = name,
+            blockedPackages = safePkgs,
+            createdAtMs = now,
+            updatedAtMs = now,
+        )
+        val updated = current.copy(profiles = current.profiles + profile).withEvent(
+            FirewallAuditEvent(now, "PROFILE_CREATE", profile.name, -1, "OK", "apps=${safePkgs.size}"),
+        )
+        FirewallStore.save(app, updated)
+        _uiState.update { it.copy(store = updated) }
+        return Result.success(profile)
+    }
+
+    fun renameProfile(context: Context, profileId: String, rawName: String): Result<Unit> {
+        val app = context.applicationContext ?: context
+        val name = FirewallRulePolicy.sanitizeProfileName(rawName)
+        if (name.isEmpty()) return Result.failure(IllegalArgumentException("empty_name"))
+        val current = FirewallStore.load(app)
+        if (current.profiles.none { it.id == profileId }) {
+            return Result.failure(NoSuchElementException("profile_not_found"))
+        }
+        val now = System.currentTimeMillis()
+        val updated = current.copy(
+            profiles = current.profiles.map { if (it.id == profileId) it.copy(name = name, updatedAtMs = now) else it },
+        )
+        FirewallStore.save(app, updated)
+        val published = FirewallShortcuts.sync(app, updated)
+        _uiState.update { it.copy(store = updated, publishedShortcutCount = published) }
+        return Result.success(Unit)
+    }
+
+    suspend fun updateProfileApps(context: Context, profileId: String, blockedPackages: Set<String>): DiffApplyOutcome =
+        opMutex.withLock {
+            val app = context.applicationContext ?: context
+            var store = FirewallStore.load(app)
+            if (store.profiles.none { it.id == profileId }) {
+                return@withLock DiffApplyOutcome(false, 0, 0, 1, "profile_not_found")
+            }
+            val now = System.currentTimeMillis()
+            val safePkgs = blockedPackages.filterTo(LinkedHashSet()) { FirewallCommandParser.isValidPackageName(it) }
+            store = store.copy(
+                profiles = store.profiles.map {
+                    if (it.id == profileId) it.copy(blockedPackages = safePkgs, updatedAtMs = now) else it
+                },
+            )
+            FirewallStore.save(app, store)
+            if (store.activeProfileId == profileId && !store.pausedByRoutine) {
+                reconcileActiveStateLocked(app, store, "PROFILE_EDIT")
+            } else {
+                _uiState.update { it.copy(store = store) }
+                DiffApplyOutcome(true, 0, 0, 0, "saved_inactive")
+            }
+        }
+
+    fun duplicateProfile(context: Context, profileId: String): Result<FirewallProfile> {
+        val app = context.applicationContext ?: context
+        val current = FirewallStore.load(app)
+        val source = current.profiles.firstOrNull { it.id == profileId }
+            ?: return Result.failure(NoSuchElementException("profile_not_found"))
+        if (current.profiles.size >= FirewallStoreState.MAX_PROFILES) {
+            return Result.failure(IllegalStateException("max_profiles"))
+        }
+        val copyName = FirewallRulePolicy.sanitizeProfileName("${source.name} (2)")
+        return createProfile(app, copyName, source.blockedPackages)
+    }
+
+    suspend fun deleteProfile(context: Context, profileId: String): DiffApplyOutcome = opMutex.withLock {
+        val app = context.applicationContext ?: context
+        var store = FirewallStore.load(app)
+        val target = store.profiles.firstOrNull { it.id == profileId }
+            ?: return@withLock DiffApplyOutcome(false, 0, 0, 1, "profile_not_found")
+        val wasActive = store.activeProfileId == profileId
+        val nextProfiles = store.profiles.filterNot { it.id == profileId }
+        val nextRoutine = store.routineConfig.copy(
+            enabledProfileIds = store.routineConfig.enabledProfileIds - profileId,
+        )
+        store = store.copy(
+            profiles = nextProfiles,
+            activeProfileId = if (wasActive) null else store.activeProfileId,
+            previousProfileId = if (store.previousProfileId == profileId) null else store.previousProfileId,
+            activeProfileAppliedByRoutine = if (wasActive) false else store.activeProfileAppliedByRoutine,
+            routineConfig = nextRoutine,
+        ).withEvent(
+            FirewallAuditEvent(System.currentTimeMillis(), "PROFILE_DELETE", target.name, -1, "OK", "wasActive=$wasActive"),
+        )
+        FirewallShortcuts.removeProfileShortcut(app, profileId)
+        val published = FirewallShortcuts.sync(app, store)
+        FirewallStore.save(app, store)
+
+        return@withLock if (wasActive) {
+            val outcome = reconcileActiveStateLocked(app, store, "PROFILE_DELETE")
+            _uiState.update { it.copy(publishedShortcutCount = published) }
+            outcome
+        } else {
+            _uiState.update { it.copy(store = store, publishedShortcutCount = published) }
+            DiffApplyOutcome(true, 0, 0, 0, "deleted")
+        }
+    }
+
+    suspend fun applyProfile(
+        context: Context,
+        profileId: String?,
+        byRoutine: Boolean = false,
+    ): DiffApplyOutcome = opMutex.withLock {
+        val app = context.applicationContext ?: context
+        applyProfileLocked(app, profileId, byRoutine)
+    }
+
+    private suspend fun applyProfileLocked(
+        app: Context,
+        profileId: String?,
+        byRoutine: Boolean,
+    ): DiffApplyOutcome {
+        var store = FirewallStore.load(app)
+        if (profileId != null && store.profiles.none { it.id == profileId }) {
+            return DiffApplyOutcome(false, 0, 0, 1, "profile_not_found")
+        }
+        val prevId = if (store.activeProfileId != profileId) store.activeProfileId else store.previousProfileId
+        store = store.copy(
+            previousProfileId = prevId,
+            activeProfileId = profileId,
+            activeProfileAppliedByRoutine = byRoutine && profileId != null,
+            pausedByRoutine = false,
+        )
+        FirewallStore.save(app, store)
+        val label = if (byRoutine) "ROUTINE_PROFILE" else "PROFILE_APPLY"
+        val outcome = reconcileActiveStateLocked(app, store, label)
+        if (byRoutine) {
+            recordLastRoutineSummary(app, "${profileId ?: "default"}:${if (outcome.success) "OK" else "PARTIAL"}")
+        }
+        return outcome
+    }
+
+    private suspend fun reconcileActiveStateLocked(
+        app: Context,
+        initialStore: FirewallStoreState,
+        reason: String,
+    ): DiffApplyOutcome {
+        var store = initialStore
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val nowWall = System.currentTimeMillis()
+        if (store.corrupted) return DiffApplyOutcome(false, 0, 0, 1, "journal_corrupted")
+        if (ShizukuAccess.status() != ShizukuStatus.READY) {
+            return DiffApplyOutcome(false, 0, 0, 1, "shizuku_${ShizukuAccess.status().name.lowercase()}")
+        }
+        _uiState.update { it.copy(isBusy = true) }
+        try {
+            val probe = runProbeLocked(app, store)
+            if (probe.supportState != FirewallSupportState.READY) {
+                return DiffApplyOutcome(false, 0, 0, 1, "support_${probe.supportState.name.lowercase()}")
+            }
+            val appsJson = FirewallClient.listInstalledApps(app)
+            val apps = if (appsJson != null) {
+                parseApps(appsJson, probe, store, app.packageName, nowElapsed, nowWall)
+            } else {
+                _uiState.value.apps.map { recomputeAppState(it, probe, store, app.packageName, nowElapsed, nowWall) }
+            }
+            val appsByPkg = apps.associateBy { it.packageName }
+            val appsByUid = apps.associateBy { it.uid }
+
+            val foreign = FirewallSafetyPolicy.findForeignBlockedUids(probe.trafficController.blockedUids, store.ownedRules)
+            val currentOwnedBlocked = probe.trafficController.blockedUids.intersect(store.ownedRules.keys)
+            val desiredBlocked = FirewallRulePolicy.computeDesiredBlockedUids(store, appsByPkg)
+            val diff = FirewallRulePolicy.computeDiff(currentOwnedBlocked, desiredBlocked, foreign)
+
+            // If we need to add rules and chain3 is disabled, validate pre-activation gate.
+            var chain3Active = probe.chain3Enabled == true
+            if (diff.toBlock.isNotEmpty() && !chain3Active) {
+                if (!FirewallSafetyPolicy.canActivateChain3(probe, store.ownedRules)) {
+                    return DiffApplyOutcome(false, 0, 0, diff.toBlock.size, "foreign_rules_block_activation")
                 }
             }
 
+            var added = 0
+            var removed = 0
+            var failed = 0
+
+            for (uid in diff.toBlock) {
+                val entry = appsByUid[uid] ?: continue
+                if (entry.isProtected || entry.foreignRule) continue
+                val needsEnable = !chain3Active
+                val (ok, res) = applySingleUidBlockLocked(app, entry, probe, store, needsEnable)
+                store = res.first
+                if (ok) {
+                    added++
+                    chain3Active = true
+                } else {
+                    failed++
+                }
+            }
+
+            for (uid in diff.toUnblock) {
+                val entry = appsByUid[uid] ?: store.ownedRules[uid]?.let {
+                    FirewallAppEntry(
+                        packageName = it.packageName,
+                        label = it.label,
+                        uid = it.uid,
+                        userId = it.userId,
+                        appId = FirewallSafetyPolicy.appIdOf(it.uid),
+                    )
+                } ?: continue
+                val (ok, res) = applySingleUidUnblockLocked(app, entry, probe, store)
+                store = res.first
+                if (ok) removed++ else failed++
+            }
+
+            val midProbe = runProbeLocked(app, store)
+            store = maybeDisableChain3IfEmptyLocked(app, store, midProbe.trafficController.blockedUids, nowWall)
+            val status = if (failed == 0) "OK" else "PARTIAL"
+            store = store.withEvent(
+                FirewallAuditEvent(
+                    timestampMs = nowWall,
+                    action = reason,
+                    packageName = store.activeProfile?.name ?: "default",
+                    uid = -1,
+                    result = status,
+                    detail = "+$added,-$removed,!$failed",
+                ),
+            )
             FirewallStore.save(app, store)
             val postProbe = runProbeLocked(app, store)
             _uiState.update {
                 it.copy(
                     probe = postProbe,
                     store = store,
-                    bootResetDetected = false,
-                    apps = it.apps.map { entry ->
-                        recomputeAppState(entry, postProbe, store, app.packageName)
-                            .copy(lastError = "", lastVerifiedAtMs = nowMs)
-                    },
+                    nowElapsedMs = nowElapsed,
+                    apps = apps.map { e -> recomputeAppState(e, postProbe, store, app.packageName, nowElapsed, nowWall) }
+                        .sortedWith(appComparator()),
                 )
             }
-            finishWithMessage(app, true, verify.detail)
-        } catch (t: Throwable) {
-            DiagnosticLog.report(app, MODULE_ID, "toggle:$packageName", t)
-            finishWithMessage(app, false, t.javaClass.simpleName)
+            return DiffApplyOutcome(failed == 0, added, removed, failed, "+$added,-$removed,!$failed")
         } finally {
             _uiState.update { it.copy(isBusy = false, busyPackage = null) }
         }
     }
 
-    data class RestoreOutcome(val success: Boolean, val restoredCount: Int, val failedCount: Int, val message: String)
+    // -------------------------------------------------------------------------
+    // Samsung Modes & Routines Integration
+    // -------------------------------------------------------------------------
+
+    fun updateRoutineConfig(context: Context, updater: (RoutineIntegrationConfig) -> RoutineIntegrationConfig) {
+        val app = context.applicationContext ?: context
+        val current = FirewallStore.load(app)
+        var nextCfg = updater(current.routineConfig)
+        if (nextCfg.enabled && nextCfg.shortcutToken.isBlank()) {
+            nextCfg = nextCfg.copy(shortcutToken = newToken())
+        }
+        val nextStore = current.copy(routineConfig = nextCfg)
+        FirewallStore.save(app, nextStore)
+        val avail = FirewallShortcuts.isAvailable(app)
+        val published = if (avail) FirewallShortcuts.sync(app, nextStore) else 0
+        _uiState.update { it.copy(store = nextStore, shortcutAvailable = avail, publishedShortcutCount = published) }
+    }
+
+    /**
+     * Validates an incoming Intent strictly inside `FirewallFeatureEntry.handlesIntent(intent)`.
+     * Returns true ONLY for Firewall routine Intents so Base routes to the Firewall page.
+     */
+    fun handleIncomingIntent(context: Context, intent: Intent): Boolean {
+        if (intent.action != FirewallRoutinePolicy.ACTION_ROUTINE) return false
+        val actionKey = intent.getStringExtra(FirewallRoutinePolicy.EXTRA_ROUTINE_ACTION)
+        val profileId = intent.getStringExtra(FirewallRoutinePolicy.EXTRA_PROFILE_ID)
+        val token = intent.getStringExtra(FirewallRoutinePolicy.EXTRA_TOKEN)
+
+        val now = System.currentTimeMillis()
+        val dedupeKey = "${actionKey.orEmpty()}:${profileId.orEmpty()}"
+        if (FirewallRoutinePolicy.isDuplicateTrigger(lastRoutineKey, lastRoutineAtMs, dedupeKey, now)) {
+            return true
+        }
+        lastRoutineKey = dedupeKey
+        lastRoutineAtMs = now
+
+        val app = context.applicationContext ?: context
+        val store = FirewallStore.load(app)
+        when (val result = FirewallRoutinePolicy.validateRequest(intent.action, actionKey, profileId, token, store)) {
+            is FirewallRoutinePolicy.ValidationResult.Authorized -> {
+                pendingAuthorizedRoutine = result
+                scope.launch { executePendingRoutineIfAny(app) }
+            }
+            is FirewallRoutinePolicy.ValidationResult.NeedsConfirmation -> {
+                _uiState.update {
+                    it.copy(
+                        pendingRoutineConfirmation = PendingRoutineConfirmation(
+                            actionType = result.action,
+                            profileId = result.profileId,
+                            reason = result.reason,
+                        ),
+                    )
+                }
+            }
+            is FirewallRoutinePolicy.ValidationResult.Rejected -> {
+                val updated = store.withEvent(
+                    FirewallAuditEvent(now, "ROUTINE_REJECTED", profileId.orEmpty(), -1, "DENIED", result.reason),
+                )
+                FirewallStore.save(app, updated)
+                _uiState.update { it.copy(store = updated, lastMessage = "routine_rejected:${result.reason}") }
+            }
+        }
+        return true
+    }
+
+    suspend fun confirmPendingRoutine(context: Context): String {
+        val pending = _uiState.value.pendingRoutineConfirmation ?: return "none"
+        _uiState.update { it.copy(pendingRoutineConfirmation = null) }
+        return executeRoutineAction(context, pending.actionType, pending.profileId)
+    }
+
+    fun dismissPendingRoutine() {
+        _uiState.update { it.copy(pendingRoutineConfirmation = null) }
+    }
+
+    private suspend fun executePendingRoutineIfAny(app: Context) {
+        val pending = pendingAuthorizedRoutine ?: return
+        pendingAuthorizedRoutine = null
+        executeRoutineAction(app, pending.action, pending.profileId)
+    }
+
+    private suspend fun executeRoutineAction(
+        context: Context,
+        action: RoutineActionType,
+        profileId: String?,
+    ): String {
+        val app = context.applicationContext ?: context
+        return when (action) {
+            RoutineActionType.APPLY_PROFILE -> {
+                val out = applyProfile(app, profileId, byRoutine = true)
+                out.detail
+            }
+            RoutineActionType.ENABLE_RESUME -> opMutex.withLock {
+                var store = FirewallStore.load(app).copy(pausedByRoutine = false)
+                FirewallStore.save(app, store)
+                val out = reconcileActiveStateLocked(app, store, "ROUTINE_RESUME")
+                recordLastRoutineSummary(app, "resume:${if (out.success) "OK" else "PARTIAL"}")
+                out.detail
+            }
+            RoutineActionType.PAUSE -> opMutex.withLock {
+                var store = FirewallStore.load(app).copy(pausedByRoutine = true)
+                FirewallStore.save(app, store)
+                val out = reconcileActiveStateLocked(app, store, "ROUTINE_PAUSE")
+                recordLastRoutineSummary(app, "pause:${if (out.success) "OK" else "PARTIAL"}")
+                out.detail
+            }
+            RoutineActionType.RESTORE_PREVIOUS_PROFILE -> {
+                val prevId = FirewallStore.load(app).previousProfileId
+                val out = applyProfile(app, prevId, byRoutine = true)
+                recordLastRoutineSummary(app, "restore_prev:${if (out.success) "OK" else "PARTIAL"}")
+                out.detail
+            }
+            RoutineActionType.RESTORE_ALL -> {
+                val out = restoreAllOwnedRules(app)
+                recordLastRoutineSummary(app, "restore_all:${if (out.success) "OK" else "FAILED"}")
+                out.message
+            }
+        }
+    }
+
+    private fun recordLastRoutineSummary(app: Context, summary: String) {
+        val now = System.currentTimeMillis()
+        val current = FirewallStore.load(app)
+        val updated = current.copy(
+            routineConfig = current.routineConfig.copy(
+                lastActionSummary = summary,
+                lastActionAtMs = now,
+            ),
+        )
+        FirewallStore.save(app, updated)
+        _uiState.update { it.copy(store = updated) }
+    }
+
+    // -------------------------------------------------------------------------
+    // Restore All & Lifecycle Hooks
+    // -------------------------------------------------------------------------
 
     suspend fun restoreAllOwnedRules(context: Context): RestoreOutcome = opMutex.withLock {
         restoreAllOwnedRulesLocked(context.applicationContext ?: context, reason = "manual_restore")
@@ -401,25 +966,22 @@ object FirewallController {
         _uiState.update { it.copy(isBusy = true, busyPackage = null) }
         try {
             var store = FirewallStore.load(app)
-            if (store.corrupted) {
-                return RestoreOutcome(false, 0, 1, "journal_corrupted")
-            }
-            if (store.ownedRules.isEmpty() && !store.moduleActivatedChain3) {
-                return RestoreOutcome(true, 0, 0, "no_owned_rules")
-            }
+            if (store.corrupted) return RestoreOutcome(false, 0, 1, "journal_corrupted")
+            val hasAnything = store.ownedRules.isNotEmpty() || store.moduleActivatedChain3 ||
+                store.manualBlockedUids.isNotEmpty() || store.tempBlocks.isNotEmpty() || store.activeProfileId != null
+            if (!hasAnything) return RestoreOutcome(true, 0, 0, "no_owned_rules")
 
-            val shizukuStatus = ShizukuAccess.status()
-            if (shizukuStatus != ShizukuStatus.READY) {
-                return RestoreOutcome(false, 0, store.ownedRules.size, "shizuku_${shizukuStatus.name.lowercase()}")
+            if (ShizukuAccess.status() != ShizukuStatus.READY) {
+                return RestoreOutcome(false, 0, store.ownedRules.size, "shizuku_${ShizukuAccess.status().name.lowercase()}")
             }
 
             val probe = runProbeLocked(app, store)
             if (!probe.help.allRequiredCommandsPresent || !probe.trafficController.readable) {
-                // If device rebooted and chain3 could not be checked, fail safe instead of wiping journal.
                 return RestoreOutcome(false, 0, store.ownedRules.size, "support_${probe.supportState.name.lowercase()}")
             }
 
-            // If device rebooted and Android already cleared every owned rule + chain3 is false, finalize cleanly.
+            val nowElapsed = SystemClock.elapsedRealtime()
+            val nowWall = System.currentTimeMillis()
             val postRebootCleared = FirewallRuleEngine.isPostRebootReset(
                 store = store,
                 currentBootId = probe.bootId,
@@ -427,20 +989,19 @@ object FirewallController {
                 bpfBlockedUids = probe.trafficController.blockedUids,
             )
             if (postRebootCleared) {
-                val clearedCount = store.ownedRules.size
-                val nowMs = System.currentTimeMillis()
+                val clearedCount = store.ownedRules.size + store.tempBlocks.size
                 store = store.copy(
                     bootId = "",
                     initialChain3Enabled = null,
                     moduleActivatedChain3 = false,
                     ownedRules = emptyMap(),
+                    manualBlockedUids = emptySet(),
+                    tempBlocks = emptyMap(),
+                    activeProfileId = null,
+                    activeProfileAppliedByRoutine = false,
+                    pausedByRoutine = false,
                 ).withEvent(
-                    FirewallAuditEvent(
-                        timestampMs = nowMs,
-                        action = "RESTORE_ALL",
-                        result = "CLEARED_ON_REBOOT",
-                        detail = "reason=$reason,count=$clearedCount",
-                    ),
+                    FirewallAuditEvent(nowWall, "RESTORE_ALL", "", -1, "CLEARED_ON_REBOOT", "reason=$reason,count=$clearedCount"),
                 )
                 FirewallStore.save(app, store)
                 _uiState.update {
@@ -448,7 +1009,8 @@ object FirewallController {
                         probe = probe,
                         store = store,
                         bootResetDetected = false,
-                        apps = it.apps.map { entry -> recomputeAppState(entry, probe, store, app.packageName) },
+                        nowElapsedMs = nowElapsed,
+                        apps = it.apps.map { e -> recomputeAppState(e, probe, store, app.packageName, nowElapsed, nowWall) },
                     )
                 }
                 return RestoreOutcome(true, clearedCount, 0, "cleared_on_reboot")
@@ -457,26 +1019,16 @@ object FirewallController {
             val plan = FirewallRuleEngine.planRestoreAll(store, probe.trafficController.blockedUids)
             var restored = 0
             var failed = 0
-            val nowMs = System.currentTimeMillis()
-
             for (rule in plan.rulesToRestore) {
                 val useUserFlag = probe.help.supportsUserFlag && rule.userId != 0
                 val stillBlocked = rule.uid in probe.trafficController.blockedUids
                 if (!stillBlocked && rule.initialEnabled) {
-                    store = FirewallRuleEngine.recordRuleRemoved(
-                        store, rule.uid, rule.packageName, nowMs,
-                        action = "RESTORE", detail = "already_allowed",
-                    )
+                    store = FirewallRuleEngine.recordRuleRemoved(store, rule.uid, rule.packageName, nowWall, "RESTORE", "already_allowed")
                     restored++
                     continue
                 }
                 val reply = FirewallClient.setPackageNetworkingEnabled(
-                    app,
-                    rule.packageName,
-                    rule.userId,
-                    rule.uid,
-                    rule.initialEnabled,
-                    useUserFlag,
+                    app, rule.packageName, rule.userId, rule.uid, rule.initialEnabled, useUserFlag,
                 )
                 if (reply == null) {
                     failed++
@@ -485,61 +1037,26 @@ object FirewallController {
                 val expectedDenied = !rule.initialEnabled
                 val actualDenied = rule.uid in reply.afterTc.blockedUids
                 if (reply.afterTc.readable && reply.afterPkgEnabled == rule.initialEnabled && actualDenied == expectedDenied) {
-                    store = FirewallRuleEngine.recordRuleRemoved(
-                        store, rule.uid, rule.packageName, nowMs,
-                        action = "RESTORE", detail = "reason=$reason",
-                    )
+                    store = FirewallRuleEngine.recordRuleRemoved(store, rule.uid, rule.packageName, nowWall, "RESTORE", "reason=$reason")
                     restored++
                 } else {
                     failed++
                     store = store.withEvent(
-                        FirewallAuditEvent(
-                            timestampMs = nowMs,
-                            action = "RESTORE",
-                            packageName = rule.packageName,
-                            uid = rule.uid,
-                            result = "FAILED",
-                            detail = "pkg=${reply.afterPkgEnabled},bpfDenied=$actualDenied",
-                        ),
+                        FirewallAuditEvent(nowWall, "RESTORE", rule.packageName, rule.uid, "FAILED", "pkg=${reply.afterPkgEnabled},bpfDenied=$actualDenied"),
                     )
                 }
             }
 
-            val postProbeBeforeChain = runProbeLocked(app, store)
-            if (failed == 0 && store.ownedRules.isEmpty()) {
-                val finalPlan = FirewallRuleEngine.planRestoreAll(store, postProbeBeforeChain.trafficController.blockedUids)
-                if (finalPlan.disableChain3AfterRestore) {
-                    val disableReply = FirewallClient.setChain3Enabled(app, false)
-                    if (disableReply != null && disableReply.afterChain3 == false) {
-                        store = store.copy(
-                            bootId = "",
-                            initialChain3Enabled = null,
-                            moduleActivatedChain3 = false,
-                        ).withEvent(
-                            FirewallAuditEvent(
-                                timestampMs = nowMs,
-                                action = "DISABLE_CHAIN3",
-                                result = "VERIFIED",
-                                detail = "reason=$reason",
-                            ),
-                        )
-                    } else {
-                        failed++
-                    }
-                } else {
-                    store = store.copy(
-                        bootId = "",
-                        initialChain3Enabled = null,
-                        moduleActivatedChain3 = false,
-                    ).withEvent(
-                        FirewallAuditEvent(
-                            timestampMs = nowMs,
-                            action = "RESTORE_CHAIN3_SKIPPED",
-                            result = "SAFE_KEEP",
-                            detail = finalPlan.skipDisableReason,
-                        ),
-                    )
-                }
+            if (failed == 0) {
+                store = store.copy(
+                    manualBlockedUids = emptySet(),
+                    tempBlocks = emptyMap(),
+                    activeProfileId = null,
+                    activeProfileAppliedByRoutine = false,
+                    pausedByRoutine = false,
+                )
+                val postProbeBeforeChain = runProbeLocked(app, store)
+                store = maybeDisableChain3IfEmptyLocked(app, store, postProbeBeforeChain.trafficController.blockedUids, nowWall)
             }
 
             FirewallStore.save(app, store)
@@ -549,7 +1066,9 @@ object FirewallController {
                     probe = postProbe,
                     store = store,
                     bootResetDetected = false,
-                    apps = it.apps.map { entry -> recomputeAppState(entry, postProbe, store, app.packageName) },
+                    nowElapsedMs = nowElapsed,
+                    apps = it.apps.map { e -> recomputeAppState(e, postProbe, store, app.packageName, nowElapsed, nowWall) }
+                        .sortedWith(appComparator()),
                 )
             }
             val msg = if (failed == 0) "restored:$restored" else "partial:restored=$restored,failed=$failed"
@@ -561,7 +1080,9 @@ object FirewallController {
 
     suspend fun prepareForRemoval(context: Context) = opMutex.withLock {
         val app = context.applicationContext ?: context
+        tickerJob?.cancel()
         val outcome = restoreAllOwnedRulesLocked(app, reason = "module_removal")
+        FirewallShortcuts.removeAllFirewallShortcuts(app)
         FirewallClient.disconnect()
         if (!outcome.success) {
             throw IllegalStateException("Firewall rules could not be restored before removal: ${outcome.message}")
@@ -570,7 +1091,9 @@ object FirewallController {
 
     suspend fun prepareForPackageChange(context: Context) = opMutex.withLock {
         val app = context.applicationContext ?: context
+        tickerJob?.cancel()
         val outcome = restoreAllOwnedRulesLocked(app, reason = "module_update")
+        // Keep user profiles and Modes & Routines shortcuts across normal OTA module updates!
         FirewallClient.disconnect()
         if (!outcome.success) {
             throw IllegalStateException("Firewall rules could not be restored before update: ${outcome.message}")
@@ -586,36 +1109,59 @@ object FirewallController {
         val app = context.applicationContext ?: context
         val decoded = FirewallStore.decode(data.toString())
         if (!decoded.corrupted) {
-            // Never auto-block on backup restore in DEV1; store events safely for inspection only.
-            FirewallStore.save(app, decoded.copy(ownedRules = emptyMap(), moduleActivatedChain3 = false))
-            _uiState.update { it.copy(store = FirewallStore.load(app)) }
+            // Preserve profiles & routine preferences; never auto-block on backup restore!
+            val safe = decoded.copy(
+                ownedRules = emptyMap(),
+                manualBlockedUids = emptySet(),
+                tempBlocks = emptyMap(),
+                activeProfileId = null,
+                moduleActivatedChain3 = false,
+                activeProfileAppliedByRoutine = false,
+                pausedByRoutine = false,
+            )
+            FirewallStore.save(app, safe)
+            val published = FirewallShortcuts.sync(app, safe)
+            _uiState.update { it.copy(store = safe, publishedShortcutCount = published) }
         }
     }
+
+    // -------------------------------------------------------------------------
+    // Compact 12-Line Diagnostics (Base BugReport.kt limit)
+    // -------------------------------------------------------------------------
 
     fun collectDiagnostics(context: Context): List<String> {
         val state = _uiState.value
         val p = state.probe
         val s = state.store
         val secureFolderUsers = p.users.filter { it.badge == UserProfileBadge.SECURE_FOLDER }.map { it.userId }
-        val lastErr = s.events.firstOrNull { it.result != "VERIFIED" && it.result != "JOURNALED" && it.result != "CLEARED_ON_REBOOT" }
-            ?.let { "${it.action}:${it.packageName}:${it.result}(${it.detail})" }
+        val nextExpiry = s.tempBlocks.values.minOfOrNull { it.expiresAtWallMs } ?: 0L
+        val rc = s.routineConfig
+        val enabledActions = buildList {
+            if (rc.allowEnableResume) add("resume")
+            if (rc.allowPause) add("pause")
+            if (rc.allowRestorePrevious) add("prev")
+            if (rc.allowRestoreAll) add("restore")
+        }.joinToString(",").ifBlank { "none" }
+        val lastErr = s.events.firstOrNull {
+            it.result != "VERIFIED" && it.result != "JOURNALED" && it.result != "CLEARED_ON_REBOOT" && it.result != "OK"
+        }?.let { "${it.action}:${it.packageName}:${it.result}(${it.detail})" }
             ?: state.lastMessage.ifBlank { "none" }
         val recent = s.events.take(5).joinToString("; ") { "${it.action}:${it.packageName}:${it.result}" }.ifBlank { "none" }
-        val lines = listOf(
+
+        return listOf(
             "fw.supportState=${p.supportState.name}; sdk=${p.androidSdk}; oneUi=${p.oneUiPlatform}; detail=${p.detail}",
             "fw.shizuku=${ShizukuAccess.status().name}; shellUid=${p.shellUid}; bind=${FirewallClient.lastBindDiagnostic()}; cmApi=${p.hasConnectivityManagerSetUidFirewallRule}",
             "fw.chain3Enabled=${p.chain3Enabled}; initial=${s.initialChain3Enabled}; activated=${s.moduleActivatedChain3}; bootReset=${state.bootResetDetected}",
             "fw.chain3Raw=${p.rawChain3Output.replace("\n", " ").take(180)}; exitCode=${p.chain3ExitCode}",
             "fw.commands=${p.help.matchedCommands.joinToString(",")}; userFlag=${p.help.supportsUserFlag}",
             "fw.bpfReadable=${p.trafficController.readable}; fmt=${p.trafficController.formatLabel}; entries=${p.trafficController.totalOwnerEntries}; blocked=${p.trafficController.blockedUids.size}; foreign=${p.foreignBlockedUids.size}; tcExit=${p.tcExitCode}",
-            "fw.bpfSummary=${p.trafficController.summary.replace("\n", " | ").take(320)}",
+            "fw.profile=${s.activeProfile?.name ?: "default"}; count=${s.profiles.size}; paused=${s.pausedByRoutine}; manual=${s.manualBlockedUids.size}; temp=${s.tempBlocks.size}; pendingRestore=${state.pendingTempRestoreCount}",
+            "fw.timerActive=${tickerJob?.isActive == true}; nextExpiryWall=$nextExpiry; users=${p.users.joinToString(",") { "${it.userId}:${it.badge.name}" }.ifBlank { "none" }}; sf=${secureFolderUsers.joinToString(",").ifBlank { "none" }}",
+            "fw.routines=enabled=${rc.enabled}; avail=${state.shortcutAvailable}; published=${state.publishedShortcutCount}; actions=$enabledActions; profs=${rc.enabledProfileIds.size}; last=${rc.lastActionSummary.ifBlank { "none" }}",
             "fw.ownedRules=${s.ownedRules.size}; journalCorrupt=${s.corrupted}; apps=${state.apps.size}; uiBlocked=${state.blockedCount}; uiUnverified=${state.unverifiedCount}",
-            "fw.users=${p.users.joinToString(",") { "${it.userId}:${it.badge.name}" }.ifBlank { "none" }}; secureFolder=${secureFolderUsers.joinToString(",").ifBlank { "none" }}",
-            "fw.helpExcerpt=${p.help.excerpt.replace("\n", " | ").take(320)}",
             "fw.lastError=${lastErr.replace("\n", " ").take(260)}",
             "fw.recentEvents=${recent.replace("\n", " ").take(260)}",
         )
-        return lines.take(12)
     }
 
     fun recentActivityLogs(): List<String> =
@@ -624,6 +1170,196 @@ object FirewallController {
             val detail = if (ev.detail.isNotEmpty()) " (${ev.detail})" else ""
             "[${ev.action}]$target -> ${ev.result}$detail"
         }
+
+    // -------------------------------------------------------------------------
+    // Internal Mutation Helpers (Write-Ahead Journal + Strict Verification)
+    // -------------------------------------------------------------------------
+
+    private suspend fun applySingleUidBlockLocked(
+        app: Context,
+        preApp: FirewallAppEntry,
+        preProbe: FirewallProbeResult,
+        initialStore: FirewallStoreState,
+        needsEnableChain3: Boolean,
+    ): Pair<Boolean, Pair<FirewallStoreState, String>> {
+        var store = initialStore
+        val useUserFlag = preProbe.help.supportsUserFlag && preApp.userId != 0
+        val initialPkgState = FirewallClient.readPackageFirewallState(
+            app, preApp.packageName, preApp.userId, preApp.uid, useUserFlag,
+        )
+        val initialPkgEnabled = initialPkgState?.afterPkgEnabled ?: true
+        val initialChain3 = preProbe.chain3Enabled ?: false
+        val journalBeforeAction = store
+        val nowMs = System.currentTimeMillis()
+
+        // Write-ahead recovery journal BEFORE mutating any system rule.
+        val existingRule = store.ownedRules[preApp.uid]
+        val pendingRule = OwnedRule(
+            uid = preApp.uid,
+            userId = preApp.userId,
+            packageName = preApp.packageName,
+            label = preApp.label,
+            initialEnabled = existingRule?.initialEnabled ?: initialPkgEnabled,
+            appliedAtMs = nowMs,
+            verified = false,
+        )
+        val walStore = store.copy(
+            bootId = preProbe.bootId.ifBlank { store.bootId },
+            initialChain3Enabled = store.initialChain3Enabled ?: initialChain3,
+            moduleActivatedChain3 = store.moduleActivatedChain3 || needsEnableChain3,
+            ownedRules = store.ownedRules + (preApp.uid to pendingRule),
+        ).withEvent(
+            FirewallAuditEvent(nowMs, "BLOCK_PENDING", preApp.packageName, preApp.uid, "JOURNALED", "enable_chain3=$needsEnableChain3"),
+        )
+        if (FirewallStore.save(app, walStore).isFailure) {
+            return false to (store to "journal_write_failed")
+        }
+        store = walStore
+
+        var activatedChain3Now = false
+        if (needsEnableChain3) {
+            val enableReply = FirewallClient.setChain3Enabled(app, true)
+            if (enableReply == null || enableReply.exitCode != 0 || enableReply.afterChain3 != true) {
+                val detail = "chain3_enable_failed:${enableReply?.output ?: "no_reply"}"
+                store = if (enableReply?.afterChain3 == false && preApp.uid !in journalBeforeAction.ownedRules) {
+                    journalBeforeAction
+                } else {
+                    store
+                }.withEvent(FirewallAuditEvent(System.currentTimeMillis(), "ENABLE_CHAIN3", preApp.packageName, preApp.uid, "FAILED", detail))
+                FirewallStore.save(app, store)
+                return false to (store to detail)
+            }
+            activatedChain3Now = true
+        }
+
+        val reply = FirewallClient.setPackageNetworkingEnabled(
+            app, preApp.packageName, preApp.userId, preApp.uid, enabled = false, useUserFlag = useUserFlag,
+        )
+        if (reply == null) {
+            if (activatedChain3Now && journalBeforeAction.ownedRules.isEmpty()) {
+                val rb = FirewallClient.setChain3Enabled(app, false)
+                if (rb != null && rb.afterChain3 == false) {
+                    store = journalBeforeAction
+                    FirewallStore.save(app, store)
+                }
+            }
+            return false to (store to "service_unavailable")
+        }
+
+        val verify = FirewallRuleEngine.verifyEffectiveState(
+            uid = preApp.uid,
+            chain3Enabled = reply.afterChain3,
+            packageNetworkingEnabled = reply.afterPkgEnabled,
+            trafficController = reply.afterTc,
+        )
+        if (!verify.verified || verify.state != NetworkAccessState.BLOCKED) {
+            var rollbackClean = false
+            if (activatedChain3Now && journalBeforeAction.ownedRules.isEmpty()) {
+                val rb = FirewallClient.setChain3Enabled(app, false)
+                rollbackClean = rb != null && rb.afterChain3 == false && preApp.uid !in rb.afterTc.blockedUids
+            }
+            val base = if (rollbackClean && preApp.uid !in journalBeforeAction.ownedRules) journalBeforeAction else store
+            store = base.withEvent(
+                FirewallAuditEvent(System.currentTimeMillis(), "BLOCK", preApp.packageName, preApp.uid, "UNVERIFIED", verify.detail),
+            )
+            FirewallStore.save(app, store)
+            return false to (store to "verification_failed:${verify.detail}")
+        }
+
+        store = FirewallRuleEngine.recordRuleApplied(
+            store = store,
+            bootId = preProbe.bootId,
+            initialChain3BeforeAction = initialChain3,
+            moduleJustActivatedChain3 = activatedChain3Now,
+            app = preApp,
+            initialPackageEnabled = initialPkgEnabled,
+            nowMs = System.currentTimeMillis(),
+        )
+        FirewallStore.save(app, store)
+        return true to (store to verify.detail)
+    }
+
+    private suspend fun applySingleUidUnblockLocked(
+        app: Context,
+        preApp: FirewallAppEntry,
+        preProbe: FirewallProbeResult,
+        initialStore: FirewallStoreState,
+    ): Pair<Boolean, Pair<FirewallStoreState, String>> {
+        var store = initialStore
+        val useUserFlag = preProbe.help.supportsUserFlag && preApp.userId != 0
+        val reply = FirewallClient.setPackageNetworkingEnabled(
+            app, preApp.packageName, preApp.userId, preApp.uid, enabled = true, useUserFlag = useUserFlag,
+        ) ?: return false to (store to "service_unavailable")
+
+        val verify = FirewallRuleEngine.verifyEffectiveState(
+            uid = preApp.uid,
+            chain3Enabled = reply.afterChain3,
+            packageNetworkingEnabled = reply.afterPkgEnabled,
+            trafficController = reply.afterTc,
+        )
+        if (!verify.verified || verify.state != NetworkAccessState.ALLOWED) {
+            store = store.withEvent(
+                FirewallAuditEvent(System.currentTimeMillis(), "ALLOW", preApp.packageName, preApp.uid, "UNVERIFIED", verify.detail),
+            )
+            FirewallStore.save(app, store)
+            return false to (store to "verification_failed:${verify.detail}")
+        }
+        store = FirewallRuleEngine.recordRuleRemoved(store, preApp.uid, preApp.packageName, System.currentTimeMillis())
+        FirewallStore.save(app, store)
+        return true to (store to verify.detail)
+    }
+
+    private suspend fun maybeDisableChain3IfEmptyLocked(
+        app: Context,
+        initialStore: FirewallStoreState,
+        bpfBlockedUids: Set<Int>,
+        nowMs: Long,
+    ): FirewallStoreState {
+        var store = initialStore
+        if (store.ownedRules.isNotEmpty()) return store
+        val restorePlan = FirewallRuleEngine.planRestoreAll(store, bpfBlockedUids)
+        if (restorePlan.disableChain3AfterRestore) {
+            val disableReply = FirewallClient.setChain3Enabled(app, false)
+            if (disableReply != null && disableReply.afterChain3 == false) {
+                store = store.copy(
+                    moduleActivatedChain3 = false,
+                    initialChain3Enabled = null,
+                    bootId = "",
+                ).withEvent(
+                    FirewallAuditEvent(nowMs, "DISABLE_CHAIN3", "", -1, "VERIFIED", "no_owned_rules_remaining"),
+                )
+            }
+        } else if (store.moduleActivatedChain3) {
+            store = store.withEvent(
+                FirewallAuditEvent(nowMs, "RESTORE_CHAIN3_SKIPPED", "", -1, "SAFE_KEEP", restorePlan.skipDisableReason),
+            )
+        }
+        return store
+    }
+
+    private fun updateUiAfterMutation(
+        app: Context,
+        postProbe: FirewallProbeResult,
+        store: FirewallStoreState,
+        nowElapsed: Long,
+        nowWall: Long,
+        targetPkg: String,
+        targetError: String,
+    ) {
+        _uiState.update {
+            it.copy(
+                probe = postProbe,
+                store = store,
+                bootResetDetected = false,
+                nowElapsedMs = nowElapsed,
+                apps = it.apps.map { entry ->
+                    val updated = recomputeAppState(entry, postProbe, store, app.packageName, nowElapsed, nowWall)
+                    if (entry.packageName == targetPkg) updated.copy(lastError = targetError, lastVerifiedAtMs = nowWall)
+                    else updated
+                }.sortedWith(appComparator()),
+            )
+        }
+    }
 
     private fun registerRecoveryProvider() {
         if (!recoveryRegistered.compareAndSet(false, true)) return
@@ -636,30 +1372,18 @@ object FirewallController {
                 if (store.corrupted) {
                     return listOf(
                         RecoveryRegistry.Item(
-                            "firewall.journal_corrupted",
-                            MODULE_ID,
-                            "Firewall recovery journal",
-                            "Recovery journal cannot be parsed",
-                            true,
-                            false,
-                            true,
+                            "firewall.journal_corrupted", MODULE_ID, "Firewall recovery journal",
+                            "Recovery journal cannot be parsed", true, false, true,
                             "Open Internet Firewall and inspect diagnostics before removing.",
                         ),
                     )
                 }
-                if (store.ownedRules.isEmpty() && !store.moduleActivatedChain3) {
-                    return emptyList()
-                }
+                if (store.ownedRules.isEmpty() && !store.moduleActivatedChain3) return emptyList()
                 val canRecover = ShizukuAccess.status() == ShizukuStatus.READY
                 return listOf(
                     RecoveryRegistry.Item(
-                        "firewall.active_rules",
-                        MODULE_ID,
-                        "Firewall active rules (${store.ownedRules.size})",
-                        "Active module-owned chain3 rules require restoration",
-                        true,
-                        canRecover,
-                        false,
+                        "firewall.active_rules", MODULE_ID, "Firewall active rules (${store.ownedRules.size})",
+                        "Active module-owned chain3 rules require restoration", true, canRecover, false,
                         "Start Shizuku and tap Restore All Rules in Internet Firewall.",
                     ),
                 )
@@ -742,6 +1466,8 @@ object FirewallController {
         probe: FirewallProbeResult,
         store: FirewallStoreState,
         selfPkg: String,
+        nowElapsed: Long,
+        nowWall: Long,
     ): List<FirewallAppEntry> {
         val arr = json.optJSONArray("apps") ?: return emptyList()
         val result = ArrayList<FirewallAppEntry>(arr.length())
@@ -767,13 +1493,9 @@ object FirewallController {
                 sharedUidPackages = parseStringList(o.optJSONArray("sharedUidPackages")),
                 installedUserIds = parseIntList(o.optJSONArray("installedUserIds")),
             )
-            result.add(recomputeAppState(rawEntry, probe, store, selfPkg))
+            result.add(recomputeAppState(rawEntry, probe, store, selfPkg, nowElapsed, nowWall))
         }
-        return result.sortedWith(
-            compareByDescending<FirewallAppEntry> { it.networkState == NetworkAccessState.BLOCKED }
-                .thenBy { it.isProtected }
-                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.label },
-        )
+        return result.sortedWith(appComparator())
     }
 
     private fun recomputeAppState(
@@ -781,6 +1503,8 @@ object FirewallController {
         probe: FirewallProbeResult,
         store: FirewallStoreState,
         selfPkg: String,
+        nowElapsed: Long,
+        nowWall: Long,
     ): FirewallAppEntry {
         val managed = entry.uid in store.ownedRules.keys
         val foreign = entry.uid in probe.foreignBlockedUids
@@ -801,15 +1525,28 @@ object FirewallController {
             chain3Enabled = probe.chain3Enabled,
             trafficController = probe.trafficController,
         )
+        val tempRule = store.tempBlocks[entry.uid]
+        val remaining = tempRule?.let {
+            FirewallRulePolicy.remainingMs(it, probe.bootId.ifBlank { store.bootId }, nowElapsed, nowWall)
+        }
+        val sources = FirewallRulePolicy.sourcesForUid(entry.uid, entry.packageName, store, foreign)
         return entry.copy(
             protectionReason = protection,
             networkState = netState,
             managedByModule = managed,
             foreignRule = foreign,
+            sources = sources,
+            tempBlockRemainingMs = remaining,
+            tempBlockPendingRestore = tempRule?.pendingRestore == true,
         )
     }
 
-    private fun finishWithMessage(app: Context, success: Boolean, detail: String): ToggleOutcome {
+    private fun appComparator(): Comparator<FirewallAppEntry> =
+        compareByDescending<FirewallAppEntry> { it.networkState == NetworkAccessState.BLOCKED }
+            .thenBy { it.isProtected }
+            .thenBy(String.CASE_INSENSITIVE_ORDER) { it.label }
+
+    private fun finishWithMessage(success: Boolean, detail: String): ToggleOutcome {
         _uiState.update { it.copy(lastMessage = detail) }
         return ToggleOutcome(success, detail)
     }
@@ -822,6 +1559,8 @@ object FirewallController {
         ShizukuStatus.UNAVAILABLE -> FirewallSupportState.SHIZUKU_UNAVAILABLE
         ShizukuStatus.READY -> FirewallSupportState.PROBING
     }
+
+    private fun newToken(): String = UUID.randomUUID().toString().replace("-", "")
 
     private fun parseStringList(arr: JSONArray?): List<String> {
         if (arr == null) return emptyList()

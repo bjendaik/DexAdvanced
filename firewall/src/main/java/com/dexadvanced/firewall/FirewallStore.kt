@@ -8,13 +8,15 @@ import java.io.File
 import java.io.FileNotFoundException
 
 /**
- * Atomic module-private persistence for the Firewall ownership journal and recovery audit log.
+ * Atomic module-private persistence for the Firewall ownership journal, temporary block timers,
+ * profiles, Samsung Modes & Routines configuration, and recovery audit log.
+ * Backward-compatibly migrates schema v1 -> v2.
  * Corrupt JSON is flagged explicitly instead of silently discarded so recovery checks fail safe.
  */
 object FirewallStore {
     private const val DIR_NAME = "firewall"
     private const val FILE_NAME = "journal.json"
-    private const val MAX_STORE_BYTES = 512 * 1024
+    private const val MAX_STORE_BYTES = 1024 * 1024
 
     private val lock = Any()
 
@@ -52,8 +54,7 @@ object FirewallStore {
 
     fun clear(context: Context): Result<Unit> = synchronized(lock) {
         runCatching {
-            val file = storeFile(context)
-            file.delete()
+            storeFile(context).delete()
         }
     }
 
@@ -72,6 +73,54 @@ object FirewallStore {
                     .put("verified", rule.verified),
             )
         }
+
+        val manualArray = JSONArray().apply {
+            state.manualBlockedUids.sorted().forEach { put(it) }
+        }
+
+        val tempObj = JSONObject()
+        state.tempBlocks.values.sortedBy { it.uid }.forEach { rule ->
+            tempObj.put(
+                rule.uid.toString(),
+                JSONObject()
+                    .put("uid", rule.uid)
+                    .put("userId", rule.userId)
+                    .put("packageName", rule.packageName)
+                    .put("label", rule.label)
+                    .put("durationMinutes", rule.durationMinutes)
+                    .put("startedAtElapsedMs", rule.startedAtElapsedMs)
+                    .put("expiresAtElapsedMs", rule.expiresAtElapsedMs)
+                    .put("expiresAtWallMs", rule.expiresAtWallMs)
+                    .put("bootId", rule.bootId)
+                    .put("pendingRestore", rule.pendingRestore),
+            )
+        }
+
+        val profilesArray = JSONArray()
+        state.profiles.take(FirewallStoreState.MAX_PROFILES).forEach { profile ->
+            profilesArray.put(
+                JSONObject()
+                    .put("id", profile.id)
+                    .put("name", profile.name)
+                    .put("blockedPackages", JSONArray().apply {
+                        profile.blockedPackages.sorted().forEach { put(it) }
+                    })
+                    .put("createdAtMs", profile.createdAtMs)
+                    .put("updatedAtMs", profile.updatedAtMs),
+            )
+        }
+
+        val rc = state.routineConfig
+        val routineObj = JSONObject()
+            .put("enabled", rc.enabled)
+            .put("allowEnableResume", rc.allowEnableResume)
+            .put("allowPause", rc.allowPause)
+            .put("allowRestorePrevious", rc.allowRestorePrevious)
+            .put("allowRestoreAll", rc.allowRestoreAll)
+            .put("enabledProfileIds", JSONArray().apply { rc.enabledProfileIds.sorted().forEach { put(it) } })
+            .put("shortcutToken", rc.shortcutToken)
+            .put("lastActionSummary", rc.lastActionSummary)
+            .put("lastActionAtMs", rc.lastActionAtMs)
 
         val eventsArray = JSONArray()
         state.events.take(FirewallStoreState.MAX_EVENTS).forEach { ev ->
@@ -92,6 +141,14 @@ object FirewallStore {
             .put("initialChain3Enabled", state.initialChain3Enabled ?: JSONObject.NULL)
             .put("moduleActivatedChain3", state.moduleActivatedChain3)
             .put("ownedRules", rulesObj)
+            .put("manualBlockedUids", manualArray)
+            .put("tempBlocks", tempObj)
+            .put("profiles", profilesArray)
+            .put("activeProfileId", state.activeProfileId ?: JSONObject.NULL)
+            .put("previousProfileId", state.previousProfileId ?: JSONObject.NULL)
+            .put("activeProfileAppliedByRoutine", state.activeProfileAppliedByRoutine)
+            .put("pausedByRoutine", state.pausedByRoutine)
+            .put("routineConfig", routineObj)
             .put("events", eventsArray)
     }
 
@@ -138,6 +195,111 @@ object FirewallStore {
                 }
             }
 
+            // Schema v1 migration: treat existing owned rules as manual blocks.
+            val manualUids = LinkedHashSet<Int>()
+            if (root.has("manualBlockedUids")) {
+                val manualArr = root.optJSONArray("manualBlockedUids")
+                if (manualArr != null) {
+                    for (i in 0 until manualArr.length()) {
+                        val u = manualArr.optInt(i, -1)
+                        if (u >= 0) manualUids.add(u)
+                    }
+                }
+            } else if (schema == 1) {
+                manualUids.addAll(rulesMap.keys)
+            }
+
+            val tempMap = LinkedHashMap<Int, TempBlockRule>()
+            val tempObj = root.optJSONObject("tempBlocks")
+            if (tempObj != null) {
+                val keys = tempObj.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val item = tempObj.optJSONObject(key) ?: continue
+                    val uid = item.optInt("uid", key.toIntOrNull() ?: -1)
+                    val pkg = item.optString("packageName", "").trim()
+                    if (uid < 0 || !FirewallCommandParser.isValidPackageName(pkg)) continue
+                    tempMap[uid] = TempBlockRule(
+                        uid = uid,
+                        userId = item.optInt("userId", FirewallSafetyPolicy.userIdOf(uid)),
+                        packageName = pkg,
+                        label = item.optString("label", pkg).ifBlank { pkg },
+                        durationMinutes = item.optInt("durationMinutes", 15).coerceAtLeast(1),
+                        startedAtElapsedMs = item.optLong("startedAtElapsedMs", 0L),
+                        expiresAtElapsedMs = item.optLong("expiresAtElapsedMs", 0L),
+                        expiresAtWallMs = item.optLong("expiresAtWallMs", 0L),
+                        bootId = item.optString("bootId", "").trim(),
+                        pendingRestore = item.optBoolean("pendingRestore", false),
+                    )
+                }
+            }
+
+            val profilesList = mutableListOf<FirewallProfile>()
+            val seenProfileIds = HashSet<String>()
+            val profilesArr = root.optJSONArray("profiles")
+            if (profilesArr != null) {
+                val limit = minOf(profilesArr.length(), FirewallStoreState.MAX_PROFILES)
+                for (i in 0 until limit) {
+                    val o = profilesArr.optJSONObject(i) ?: continue
+                    val pid = o.optString("id", "").trim()
+                    val name = FirewallRulePolicy.sanitizeProfileName(o.optString("name", ""))
+                    if (pid.isEmpty() || name.isEmpty() || !seenProfileIds.add(pid)) continue
+                    val pkgSet = LinkedHashSet<String>()
+                    val pkgsArr = o.optJSONArray("blockedPackages")
+                    if (pkgsArr != null) {
+                        for (j in 0 until pkgsArr.length()) {
+                            val p = pkgsArr.optString(j, "").trim()
+                            if (FirewallCommandParser.isValidPackageName(p)) pkgSet.add(p)
+                        }
+                    }
+                    profilesList.add(
+                        FirewallProfile(
+                            id = pid,
+                            name = name,
+                            blockedPackages = pkgSet,
+                            createdAtMs = o.optLong("createdAtMs", 0L),
+                            updatedAtMs = o.optLong("updatedAtMs", 0L),
+                        ),
+                    )
+                }
+            }
+
+            val activeProfileId = if (!root.has("activeProfileId") || root.isNull("activeProfileId")) {
+                null
+            } else {
+                root.optString("activeProfileId", "").trim().takeIf { id -> profilesList.any { it.id == id } }
+            }
+            val previousProfileId = if (!root.has("previousProfileId") || root.isNull("previousProfileId")) {
+                null
+            } else {
+                root.optString("previousProfileId", "").trim().takeIf { id -> profilesList.any { it.id == id } }
+            }
+
+            val routineObj = root.optJSONObject("routineConfig")
+            val routineConfig = if (routineObj != null) {
+                val enabledIds = LinkedHashSet<String>()
+                val eArr = routineObj.optJSONArray("enabledProfileIds")
+                if (eArr != null) {
+                    for (i in 0 until eArr.length()) {
+                        val pid = eArr.optString(i, "").trim()
+                        if (profilesList.any { it.id == pid }) enabledIds.add(pid)
+                    }
+                }
+                RoutineIntegrationConfig(
+                    enabled = routineObj.optBoolean("enabled", false),
+                    allowEnableResume = routineObj.optBoolean("allowEnableResume", false),
+                    allowPause = routineObj.optBoolean("allowPause", false),
+                    allowRestorePrevious = routineObj.optBoolean("allowRestorePrevious", false),
+                    allowRestoreAll = routineObj.optBoolean("allowRestoreAll", false),
+                    enabledProfileIds = enabledIds,
+                    shortcutToken = routineObj.optString("shortcutToken", "").trim(),
+                    lastActionSummary = routineObj.optString("lastActionSummary", "").trim(),
+                    lastActionAtMs = routineObj.optLong("lastActionAtMs", 0L),
+                )
+            } else {
+                RoutineIntegrationConfig()
+            }
+
             val eventsList = mutableListOf<FirewallAuditEvent>()
             val eventsArr = root.optJSONArray("events")
             if (eventsArr != null) {
@@ -163,6 +325,14 @@ object FirewallStore {
                 initialChain3Enabled = initialChain3,
                 moduleActivatedChain3 = activated,
                 ownedRules = rulesMap,
+                manualBlockedUids = manualUids,
+                tempBlocks = tempMap,
+                profiles = profilesList,
+                activeProfileId = activeProfileId,
+                previousProfileId = previousProfileId,
+                activeProfileAppliedByRoutine = root.optBoolean("activeProfileAppliedByRoutine", false),
+                pausedByRoutine = root.optBoolean("pausedByRoutine", false),
+                routineConfig = routineConfig,
                 events = eventsList,
                 corrupted = false,
             )

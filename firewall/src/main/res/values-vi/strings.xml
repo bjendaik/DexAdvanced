@@ -12,6 +12,7 @@
     <string name="fw_state_allowed">Được phép</string>
     <string name="fw_state_blocked">Đã chặn</string>
     <string name="fw_state_unverified">Không xác minh được</string>
+    <string name="fw_state_paused">Tạm dừng</string>
 
     <string name="fw_support_shizuku_disconnected">Shizuku chưa chạy. Hãy khởi động Shizuku (ADB shell UID 2000) để bật điều khiển.</string>
     <string name="fw_support_shizuku_permission">Cần cấp quyền Shizuku để tiếp tục.</string>
@@ -27,12 +28,23 @@
     <string name="fw_notice_boot_reset">Phát hiện thiết bị đã khởi động lại: quy tắc cũ đã bị Android xóa.</string>
     <string name="fw_notice_corrupted_journal">Nhật ký phục hồi bị hỏng. Đã khóa điều khiển. Hãy xuất Báo cáo lỗi TXT.</string>
     <string name="fw_notice_foreign_active">Có %1$d quy tắc OEM_DENY_3 bên ngoài và module sẽ không chạm tới.</string>
+    <string name="fw_notice_temp_pending_restore">Có %1$d quy tắc chặn tạm thời đã hết hạn và đang chờ khôi phục khi Shizuku sẵn sàng.</string>
 
     <string name="fw_action_refresh">Làm mới</string>
     <string name="fw_action_restore_all">Khôi phục toàn bộ</string>
     <string name="fw_action_manage_shizuku">Quản lý Shizuku</string>
     <string name="fw_action_cancel">Hủy</string>
     <string name="fw_action_confirm_restore">Khôi phục</string>
+    <string name="fw_action_apply">Áp dụng</string>
+    <string name="fw_action_save">Lưu</string>
+    <string name="fw_action_create">Tạo</string>
+    <string name="fw_action_rename">Đổi tên</string>
+    <string name="fw_action_duplicate">Nhân bản</string>
+    <string name="fw_action_delete">Xóa</string>
+    <string name="fw_action_edit_apps">Chọn ứng dụng</string>
+    <string name="fw_action_close">Đóng</string>
+    <string name="fw_action_confirm">Xác nhận</string>
+    <string name="fw_action_unblock_now">Bỏ chặn ngay</string>
 
     <string name="fw_search_hint">Tìm tên ứng dụng hoặc package name</string>
     <string name="fw_filter_all">Tất cả (%1$d)</string>
@@ -41,13 +53,61 @@
     <string name="fw_apps_empty">Không có ứng dụng khớp bộ lọc hiện tại.</string>
     <string name="fw_apps_loading">Đang tải danh sách ứng dụng…</string>
     <string name="fw_cd_clear_search">Xóa tìm kiếm</string>
+    <string name="fw_cd_temp_block">Đặt thời hạn chặn tạm thời</string>
 
     <string name="fw_badge_work">Work Profile</string>
     <string name="fw_badge_secure_folder">Secure Folder</string>
     <string name="fw_badge_secondary">User %1$d</string>
     <string name="fw_badge_system">Hệ thống</string>
-    <string name="fw_badge_owned">Do module quản lý</string>
     <string name="fw_badge_foreign">Quy tắc ngoài</string>
+
+    <string name="fw_source_manual">Thủ công</string>
+    <string name="fw_source_temp">Tạm thời</string>
+    <string name="fw_source_profile">Hồ sơ</string>
+    <string name="fw_source_routine">Lịch trình</string>
+
+    <string name="fw_temp_remaining">Còn %1$s</string>
+    <string name="fw_temp_pending_restore">Đã hết hạn — chờ khôi phục</string>
+    <string name="fw_temp_dialog_title">Thời hạn chặn: %1$s</string>
+    <string name="fw_temp_dialog_hint">Chọn thời gian chặn truy cập Internet. Ứng dụng vẫn bị chặn nếu còn một quy tắc khác đang có hiệu lực (ví dụ hồ sơ).</string>
+    <string name="fw_dur_15m">15 phút</string>
+    <string name="fw_dur_30m">30 phút</string>
+    <string name="fw_dur_1h">1 giờ</string>
+    <string name="fw_dur_3h">3 giờ</string>
+    <string name="fw_dur_manual">Đến khi bỏ chặn</string>
+    <string name="fw_dur_custom_label">Số phút tùy chỉnh</string>
+    <string name="fw_dur_custom_error">Nhập giá trị từ %1$d đến %2$d phút.</string>
+
+    <string name="fw_profile_default">Mặc định</string>
+    <string name="fw_profile_active_tag">Đang dùng</string>
+    <string name="fw_profile_manager_title">Quản lý hồ sơ</string>
+    <string name="fw_profile_rename_title">Đổi tên hồ sơ</string>
+    <string name="fw_profile_name_hint">Tên hồ sơ</string>
+    <string name="fw_profile_empty">Chưa có hồ sơ tùy chỉnh nào. Hãy tạo hồ sơ ở trên để gom nhóm ứng dụng cần chặn.</string>
+    <string name="fw_profile_app_count">%1$d ứng dụng</string>
+    <string name="fw_profile_edit_apps_title">Chọn ứng dụng: %1$s</string>
+
+    <string name="fw_routines_title">Chế độ &amp; Lịch trình Samsung</string>
+    <string name="fw_routines_compat_note">Công bố Android Dynamic Shortcuts cho Chế độ &amp; Lịch trình Samsung (Ứng dụng → Mở ứng dụng hoặc thực hiện thao tác). Việc nhận diện và thực thi cần kiểm chứng trên One UI 180000.</string>
+    <string name="fw_routines_unavailable">Dynamic shortcut không khả dụng trên thiết bị hoặc trình khởi chạy hiện tại.</string>
+    <string name="fw_routines_published_count">Shortcut Firewall đã công bố: %1$d</string>
+    <string name="fw_routines_master_enable">Bật hành động cho Chế độ &amp; Lịch trình</string>
+    <string name="fw_routines_profiles_header">Hồ sơ đưa ra shortcut</string>
+    <string name="fw_routines_end_guide">Samsung có thể không tự đảo ngược hành động khi lịch trình kết thúc. Hãy tạo thêm lịch trình kết thúc riêng với thao tác Khôi phục hồ sơ trước đó hoặc Khôi phục toàn bộ quy tắc nếu cần.</string>
+
+    <string name="fw_shortcut_profile_short">Hồ sơ: %1$s</string>
+    <string name="fw_shortcut_profile_long">Áp dụng hồ sơ Firewall: %1$s</string>
+    <string name="fw_shortcut_enable_short">Tiếp tục Firewall</string>
+    <string name="fw_shortcut_enable_long">Bật hoặc tiếp tục quy tắc Firewall</string>
+    <string name="fw_shortcut_pause_short">Tạm dừng Firewall</string>
+    <string name="fw_shortcut_pause_long">Tạm dừng quy tắc Firewall</string>
+    <string name="fw_shortcut_prev_short">Hồ sơ trước đó</string>
+    <string name="fw_shortcut_prev_long">Khôi phục hồ sơ Firewall trước đó</string>
+    <string name="fw_shortcut_restore_short">Khôi phục Firewall</string>
+    <string name="fw_shortcut_restore_long">Khôi phục toàn bộ quy tắc Firewall</string>
+
+    <string name="fw_routine_confirm_title">Xác nhận hành động Firewall</string>
+    <string name="fw_routine_confirm_body">Thực hiện “%1$s”? Thực thi tự động bị chặn để đảm bảo an toàn (%2$s).</string>
 
     <string name="fw_protect_self">Được bảo vệ: chính DexAdvanced</string>
     <string name="fw_protect_shizuku">Được bảo vệ: ứng dụng Shizuku</string>
@@ -63,21 +123,40 @@
     <string name="fw_restore_dialog_body">Thao tác này khôi phục %1$d quy tắc do Tường lửa ứng dụng tạo về trạng thái ban đầu. Quy tắc của hệ thống hoặc ứng dụng khác sẽ không bị chạm tới.</string>
     <string name="fw_msg_blocked_ok">Đã chặn và xác minh: %1$s</string>
     <string name="fw_msg_allowed_ok">Đã cho phép và xác minh: %1$s</string>
+    <string name="fw_msg_temp_blocked_ok">Đã chặn tạm thời %1$s trong %2$d phút.</string>
+    <string name="fw_msg_kept_by_profile">Đã xóa chặn thủ công/hẹn giờ cho %1$s, nhưng ứng dụng vẫn bị chặn bởi hồ sơ “%2$s”.</string>
     <string name="fw_msg_action_failed">Không thể xác minh thao tác: %1$s</string>
     <string name="fw_msg_restore_ok">Đã khôi phục %1$d quy tắc do module tạo.</string>
     <string name="fw_msg_restore_partial">Khôi phục chưa hoàn tất: thành công %1$d, lỗi %2$d (%3$s).</string>
     <string name="fw_msg_restore_empty">Không có quy tắc nào của module cần khôi phục.</string>
+    <string name="fw_msg_profile_created">Đã tạo hồ sơ: %1$s</string>
+    <string name="fw_msg_profile_deleted">Đã xóa hồ sơ.</string>
+    <string name="fw_msg_profile_saved">Đã lưu danh sách ứng dụng cho hồ sơ: %1$s</string>
+    <string name="fw_msg_profile_applied">Đã áp dụng hồ sơ (+%1$d chặn, -%2$d bỏ chặn).</string>
+    <string name="fw_msg_profile_partial">Áp dụng hồ sơ chưa hoàn tất (+%1$d, -%2$d, %3$d lỗi).</string>
 
     <string name="fw_tour_intro_title">Tường lửa ứng dụng</string>
     <string name="fw_tour_intro_desc">Chặn hoặc cho phép Wi-Fi và dữ liệu di động riêng từng ứng dụng qua Shizuku (UID 2000)—không dùng VPN, root hay AccessibilityService.</string>
     <string name="fw_tour_status_title">Trạng thái &amp; thao tác</string>
     <string name="fw_tour_status_desc">Xem nhanh Sẵn sàng / Chưa sẵn sàng và số ứng dụng bị chặn. Cảnh báo chỉ hiện khi thiếu quyền Shizuku hoặc có lỗi. Chi tiết kỹ thuật vẫn lưu trong Báo cáo lỗi TXT.</string>
+    <string name="fw_tour_profile_switch_title">Chuyển đổi hồ sơ Firewall</string>
+    <string name="fw_tour_profile_switch_desc">Dùng danh sách thả xuống này để chuyển nhanh giữa Mặc định và các hồ sơ đã lưu theo khác biệt tối thiểu, không xóa các quy tắc khác.</string>
+    <string name="fw_tour_profile_manage_title">Tạo &amp; quản lý hồ sơ</string>
+    <string name="fw_tour_profile_manage_desc">Mở danh sách hồ sơ và chọn Quản lý hồ sơ để tạo, đổi tên, nhân bản hoặc xóa hồ sơ quy tắc.</string>
+    <string name="fw_tour_profile_edit_title">Chỉnh sửa ứng dụng của hồ sơ</string>
+    <string name="fw_tour_profile_edit_desc">Trong Quản lý hồ sơ, chọn Chọn ứng dụng để thiết lập danh sách bị chặn riêng từng hồ sơ mà vẫn giữ chặn thủ công và chặn tạm thời.</string>
+    <string name="fw_tour_routines_title">Chế độ &amp; Lịch trình Samsung</string>
+    <string name="fw_tour_routines_desc">Từ danh sách hồ sơ, mở Chế độ &amp; Lịch trình Samsung để bật rõ ràng các shortcut hồ sơ, tạm dừng, tiếp tục hoặc khôi phục. Intent không xác minh được luôn yêu cầu xác nhận.</string>
     <string name="fw_tour_search_title">Tìm kiếm ứng dụng</string>
     <string name="fw_tour_search_desc">Lọc nhanh danh sách theo tên ứng dụng hoặc package name.</string>
     <string name="fw_tour_filters_title">Bộ lọc trạng thái</string>
     <string name="fw_tour_filters_desc">Chuyển nhanh giữa Tất cả, Đã chặn và Được phép để rà soát quy tắc.</string>
     <string name="fw_tour_block_title">Chặn Internet của ứng dụng</string>
     <string name="fw_tour_block_desc">Bật công tắc để chặn cả Wi-Fi và dữ liệu di động ở tiền cảnh lẫn nền mà không buộc dừng ứng dụng. Hệ thống, Shizuku, DexAdvanced và shared UID luôn được bảo vệ.</string>
+    <string name="fw_tour_temp_block_title">Chặn tạm thời có hẹn giờ</string>
+    <string name="fw_tour_temp_block_desc">Nhấn biểu tượng đồng hồ cạnh ứng dụng để chặn trong 15 phút, 30 phút, 1 giờ, 3 giờ hoặc thời gian tùy chỉnh. Ứng dụng vẫn bị chặn nếu còn quy tắc khác có hiệu lực.</string>
+    <string name="fw_tour_temp_duration_title">Sửa hoặc kết thúc thời hạn</string>
+    <string name="fw_tour_temp_duration_desc">Nhấn lại biểu tượng đồng hồ để gia hạn, đổi thời gian hoặc bỏ chặn sớm. Thời gian còn lại hiện dưới tên ứng dụng; quy tắc hết hạn sẽ chờ khôi phục an toàn nếu mất Shizuku.</string>
     <string name="fw_tour_state_title">Hiểu trạng thái mạng</string>
     <string name="fw_tour_state_desc">Được phép là truy cập bình thường, Đã chặn là đã xác minh, và Không xác minh được nghĩa là chưa thể khẳng định an toàn.</string>
     <string name="fw_tour_refresh_title">Làm mới &amp; xác minh</string>

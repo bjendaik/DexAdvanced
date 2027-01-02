@@ -5,23 +5,26 @@ import com.dexadvanced.bridge.TutorialGuide
 import com.dexadvanced.bridge.TutorialStep
 
 /**
- * Multi-step first-install Guided Tour for Internet Firewall (minimal layout v2).
- * Uses DexAdvanced's shared Core/Host Guided Tour contract (`TutorialGuide` / `TutorialStep`).
- * Never executes commands, toggles rules, or requests permissions during walkthrough.
+ * Multi-step first-install Guided Tour for Internet Firewall (v3).
+ * Preserves all existing step IDs from v2 so completed steps are not replayed across OTA updates,
+ * and adds focused steps for Temporary Block, Firewall Profiles, and Samsung Modes & Routines.
  */
 object FirewallTutorial {
     const val GUIDE_ID = FirewallController.MODULE_ID
-    const val GUIDE_VERSION = 2
+    const val GUIDE_VERSION = 3
 
     const val ANCHOR_HEADING = "firewall:heading"
     const val ANCHOR_STATUS = "firewall:status"
+    const val ANCHOR_PROFILE = "firewall:profile"
     const val ANCHOR_SEARCH = "firewall:search"
     const val ANCHOR_APP_TOGGLE = "firewall:app_toggle"
+    const val ANCHOR_TEMP_BLOCK = "firewall:temp_block"
     const val ANCHOR_APP_STATE = "firewall:app_state"
     const val ANCHOR_FILTERS = "firewall:filters"
     const val ANCHOR_REFRESH = "firewall:refresh"
     const val ANCHOR_RESTORE = "firewall:restore"
 
+    // Preserved v2 step IDs.
     const val STEP_INTRO = "fw_intro"
     const val STEP_STATUS = "fw_status"
     const val STEP_SEARCH = "fw_search"
@@ -32,17 +35,31 @@ object FirewallTutorial {
     const val STEP_UNBLOCK = "fw_unblock"
     const val STEP_RESTORE = "fw_restore"
 
+    // New DEV4 step IDs.
+    const val STEP_TEMP_BLOCK = "fw_temp_block"
+    const val STEP_TEMP_DURATION = "fw_temp_duration"
+    const val STEP_PROFILE_SWITCH = "fw_profile_switch"
+    const val STEP_PROFILE_MANAGE = "fw_profile_manage"
+    const val STEP_PROFILE_EDIT_APPS = "fw_profile_edit_apps"
+    const val STEP_MODES_ROUTINES = "fw_modes_routines"
+
     /**
      * Pure predicate determining whether a step applies to the current device capability state.
-     * Hides mutation-specific steps only when the firmware is explicitly probed as unsupported or conflicted.
+     * Hides mutation-specific steps when firmware is unsupported, and hides Modes & Routines step
+     * when ShortcutManager is unavailable.
      */
-    fun isStepApplicable(stepId: String, supportState: FirewallSupportState): Boolean {
+    fun isStepApplicable(
+        stepId: String,
+        supportState: FirewallSupportState,
+        shortcutAvailable: Boolean = true,
+    ): Boolean {
         val explicitlyUnsupported = supportState == FirewallSupportState.COMMANDS_UNSUPPORTED ||
             supportState == FirewallSupportState.CHAIN_STATE_UNREADABLE ||
             supportState == FirewallSupportState.TRAFFIC_CONTROLLER_UNREADABLE ||
             supportState == FirewallSupportState.FOREIGN_RULES_CONFLICT
         return when (stepId) {
-            STEP_BLOCK_SWITCH, STEP_UNBLOCK -> !explicitlyUnsupported
+            STEP_BLOCK_SWITCH, STEP_UNBLOCK, STEP_TEMP_BLOCK, STEP_TEMP_DURATION -> !explicitlyUnsupported
+            STEP_MODES_ROUTINES -> shortcutAvailable
             else -> true
         }
     }
@@ -50,6 +67,7 @@ object FirewallTutorial {
     fun buildGuide(
         context: Context,
         supportStateProvider: () -> FirewallSupportState = { FirewallController.uiState.value.probe.supportState },
+        shortcutAvailableProvider: () -> Boolean = { FirewallShortcuts.isAvailable(context) },
     ): TutorialGuide = TutorialGuide(
         id = GUIDE_ID,
         version = GUIDE_VERSION,
@@ -59,63 +77,105 @@ object FirewallTutorial {
                 title = R.string.fw_tour_intro_title,
                 description = R.string.fw_tour_intro_desc,
                 anchor = ANCHOR_HEADING,
-                applicable = { isStepApplicable(STEP_INTRO, supportStateProvider()) },
+                applicable = { isStepApplicable(STEP_INTRO, supportStateProvider(), shortcutAvailableProvider()) },
             ),
             TutorialStep(
                 id = STEP_STATUS,
                 title = R.string.fw_tour_status_title,
                 description = R.string.fw_tour_status_desc,
                 anchor = ANCHOR_STATUS,
-                applicable = { isStepApplicable(STEP_STATUS, supportStateProvider()) },
+                applicable = { isStepApplicable(STEP_STATUS, supportStateProvider(), shortcutAvailableProvider()) },
+            ),
+            TutorialStep(
+                id = STEP_PROFILE_SWITCH,
+                title = R.string.fw_tour_profile_switch_title,
+                description = R.string.fw_tour_profile_switch_desc,
+                anchor = ANCHOR_PROFILE,
+                applicable = { isStepApplicable(STEP_PROFILE_SWITCH, supportStateProvider(), shortcutAvailableProvider()) },
+            ),
+            TutorialStep(
+                id = STEP_PROFILE_MANAGE,
+                title = R.string.fw_tour_profile_manage_title,
+                description = R.string.fw_tour_profile_manage_desc,
+                anchor = ANCHOR_PROFILE,
+                applicable = { isStepApplicable(STEP_PROFILE_MANAGE, supportStateProvider(), shortcutAvailableProvider()) },
+            ),
+            TutorialStep(
+                id = STEP_PROFILE_EDIT_APPS,
+                title = R.string.fw_tour_profile_edit_title,
+                description = R.string.fw_tour_profile_edit_desc,
+                anchor = ANCHOR_PROFILE,
+                applicable = { isStepApplicable(STEP_PROFILE_EDIT_APPS, supportStateProvider(), shortcutAvailableProvider()) },
+            ),
+            TutorialStep(
+                id = STEP_MODES_ROUTINES,
+                title = R.string.fw_tour_routines_title,
+                description = R.string.fw_tour_routines_desc,
+                anchor = ANCHOR_PROFILE,
+                applicable = { isStepApplicable(STEP_MODES_ROUTINES, supportStateProvider(), shortcutAvailableProvider()) },
             ),
             TutorialStep(
                 id = STEP_SEARCH,
                 title = R.string.fw_tour_search_title,
                 description = R.string.fw_tour_search_desc,
                 anchor = ANCHOR_SEARCH,
-                applicable = { isStepApplicable(STEP_SEARCH, supportStateProvider()) },
+                applicable = { isStepApplicable(STEP_SEARCH, supportStateProvider(), shortcutAvailableProvider()) },
             ),
             TutorialStep(
                 id = STEP_FILTERS,
                 title = R.string.fw_tour_filters_title,
                 description = R.string.fw_tour_filters_desc,
                 anchor = ANCHOR_FILTERS,
-                applicable = { isStepApplicable(STEP_FILTERS, supportStateProvider()) },
+                applicable = { isStepApplicable(STEP_FILTERS, supportStateProvider(), shortcutAvailableProvider()) },
             ),
             TutorialStep(
                 id = STEP_BLOCK_SWITCH,
                 title = R.string.fw_tour_block_title,
                 description = R.string.fw_tour_block_desc,
                 anchor = ANCHOR_APP_TOGGLE,
-                applicable = { isStepApplicable(STEP_BLOCK_SWITCH, supportStateProvider()) },
+                applicable = { isStepApplicable(STEP_BLOCK_SWITCH, supportStateProvider(), shortcutAvailableProvider()) },
+            ),
+            TutorialStep(
+                id = STEP_TEMP_BLOCK,
+                title = R.string.fw_tour_temp_block_title,
+                description = R.string.fw_tour_temp_block_desc,
+                anchor = ANCHOR_TEMP_BLOCK,
+                applicable = { isStepApplicable(STEP_TEMP_BLOCK, supportStateProvider(), shortcutAvailableProvider()) },
+            ),
+            TutorialStep(
+                id = STEP_TEMP_DURATION,
+                title = R.string.fw_tour_temp_duration_title,
+                description = R.string.fw_tour_temp_duration_desc,
+                anchor = ANCHOR_TEMP_BLOCK,
+                applicable = { isStepApplicable(STEP_TEMP_DURATION, supportStateProvider(), shortcutAvailableProvider()) },
             ),
             TutorialStep(
                 id = STEP_STATE_BADGE,
                 title = R.string.fw_tour_state_title,
                 description = R.string.fw_tour_state_desc,
                 anchor = ANCHOR_APP_STATE,
-                applicable = { isStepApplicable(STEP_STATE_BADGE, supportStateProvider()) },
+                applicable = { isStepApplicable(STEP_STATE_BADGE, supportStateProvider(), shortcutAvailableProvider()) },
             ),
             TutorialStep(
                 id = STEP_REFRESH,
                 title = R.string.fw_tour_refresh_title,
                 description = R.string.fw_tour_refresh_desc,
                 anchor = ANCHOR_REFRESH,
-                applicable = { isStepApplicable(STEP_REFRESH, supportStateProvider()) },
+                applicable = { isStepApplicable(STEP_REFRESH, supportStateProvider(), shortcutAvailableProvider()) },
             ),
             TutorialStep(
                 id = STEP_UNBLOCK,
                 title = R.string.fw_tour_unblock_title,
                 description = R.string.fw_tour_unblock_desc,
                 anchor = ANCHOR_APP_TOGGLE,
-                applicable = { isStepApplicable(STEP_UNBLOCK, supportStateProvider()) },
+                applicable = { isStepApplicable(STEP_UNBLOCK, supportStateProvider(), shortcutAvailableProvider()) },
             ),
             TutorialStep(
                 id = STEP_RESTORE,
                 title = R.string.fw_tour_restore_title,
                 description = R.string.fw_tour_restore_desc,
                 anchor = ANCHOR_RESTORE,
-                applicable = { isStepApplicable(STEP_RESTORE, supportStateProvider()) },
+                applicable = { isStepApplicable(STEP_RESTORE, supportStateProvider(), shortcutAvailableProvider()) },
             ),
         ),
     )

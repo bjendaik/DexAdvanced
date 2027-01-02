@@ -7,55 +7,64 @@ import org.junit.Test
 
 class FirewallTutorialTest {
 
+    private val v2StepIds = listOf(
+        FirewallTutorial.STEP_INTRO,
+        FirewallTutorial.STEP_STATUS,
+        FirewallTutorial.STEP_SEARCH,
+        FirewallTutorial.STEP_FILTERS,
+        FirewallTutorial.STEP_BLOCK_SWITCH,
+        FirewallTutorial.STEP_STATE_BADGE,
+        FirewallTutorial.STEP_REFRESH,
+        FirewallTutorial.STEP_UNBLOCK,
+        FirewallTutorial.STEP_RESTORE,
+    )
+
+    private val allV3StepIds = v2StepIds + listOf(
+        FirewallTutorial.STEP_TEMP_BLOCK,
+        FirewallTutorial.STEP_TEMP_DURATION,
+        FirewallTutorial.STEP_PROFILE_SWITCH,
+        FirewallTutorial.STEP_PROFILE_MANAGE,
+        FirewallTutorial.STEP_PROFILE_EDIT_APPS,
+        FirewallTutorial.STEP_MODES_ROUTINES,
+    )
+
     @Test
-    fun guide_hasExpectedIdentityAndNineUniqueSteps() {
+    fun guide_hasExpectedIdentityTenAnchorsAndFifteenUniqueSteps() {
         val anchors = setOf(
             FirewallTutorial.ANCHOR_HEADING,
             FirewallTutorial.ANCHOR_STATUS,
+            FirewallTutorial.ANCHOR_PROFILE,
             FirewallTutorial.ANCHOR_SEARCH,
             FirewallTutorial.ANCHOR_APP_TOGGLE,
+            FirewallTutorial.ANCHOR_TEMP_BLOCK,
             FirewallTutorial.ANCHOR_APP_STATE,
             FirewallTutorial.ANCHOR_FILTERS,
             FirewallTutorial.ANCHOR_REFRESH,
             FirewallTutorial.ANCHOR_RESTORE,
         )
-        assertEquals(8, anchors.size)
+        assertEquals(10, anchors.size)
         assertEquals("firewall", FirewallTutorial.GUIDE_ID)
-        assertEquals(2, FirewallTutorial.GUIDE_VERSION)
-
-        val stepIds = listOf(
-            FirewallTutorial.STEP_INTRO,
-            FirewallTutorial.STEP_STATUS,
-            FirewallTutorial.STEP_SEARCH,
-            FirewallTutorial.STEP_FILTERS,
-            FirewallTutorial.STEP_BLOCK_SWITCH,
-            FirewallTutorial.STEP_STATE_BADGE,
-            FirewallTutorial.STEP_REFRESH,
-            FirewallTutorial.STEP_UNBLOCK,
-            FirewallTutorial.STEP_RESTORE,
+        assertEquals(3, FirewallTutorial.GUIDE_VERSION)
+        assertEquals(15, allV3StepIds.distinct().size)
+        // Ensure all 9 v2 IDs remain exact so completed steps do not replay across OTA.
+        assertEquals(
+            setOf(
+                "fw_intro", "fw_status", "fw_search", "fw_filters",
+                "fw_block_switch", "fw_state_badge", "fw_refresh", "fw_unblock", "fw_restore",
+            ),
+            v2StepIds.toSet(),
         )
-        assertEquals(9, stepIds.distinct().size)
     }
 
     @Test
-    fun isStepApplicable_skipsMutationStepsWhenFirmwareUnsupportedOrConflicted() {
-        val allSteps = listOf(
-            FirewallTutorial.STEP_INTRO,
-            FirewallTutorial.STEP_STATUS,
-            FirewallTutorial.STEP_SEARCH,
-            FirewallTutorial.STEP_FILTERS,
-            FirewallTutorial.STEP_BLOCK_SWITCH,
-            FirewallTutorial.STEP_STATE_BADGE,
-            FirewallTutorial.STEP_REFRESH,
-            FirewallTutorial.STEP_UNBLOCK,
-            FirewallTutorial.STEP_RESTORE,
-        )
+    fun isStepApplicable_skipsMutationAndUnavailableShortcutsCleanly() {
+        assertEquals(15, allV3StepIds.count { FirewallTutorial.isStepApplicable(it, FirewallSupportState.READY, shortcutAvailable = true) })
+        assertEquals(14, allV3StepIds.count { FirewallTutorial.isStepApplicable(it, FirewallSupportState.READY, shortcutAvailable = false) })
+        assertFalse(FirewallTutorial.isStepApplicable(FirewallTutorial.STEP_MODES_ROUTINES, FirewallSupportState.READY, shortcutAvailable = false))
+        assertTrue(FirewallTutorial.isStepApplicable(FirewallTutorial.STEP_PROFILE_SWITCH, FirewallSupportState.READY, shortcutAvailable = false))
 
-        // When READY or awaiting Shizuku, all 9 steps remain available to teach the workflow.
-        assertEquals(9, allSteps.count { FirewallTutorial.isStepApplicable(it, FirewallSupportState.READY) })
-        assertEquals(9, allSteps.count { FirewallTutorial.isStepApplicable(it, FirewallSupportState.SHIZUKU_DISCONNECTED) })
+        assertEquals(15, allV3StepIds.count { FirewallTutorial.isStepApplicable(it, FirewallSupportState.SHIZUKU_DISCONNECTED, shortcutAvailable = true) })
 
-        // When firmware is explicitly unsupported or conflicted, block/unblock steps are skipped cleanly.
         for (unsupported in listOf(
             FirewallSupportState.COMMANDS_UNSUPPORTED,
             FirewallSupportState.CHAIN_STATE_UNREADABLE,
@@ -64,8 +73,10 @@ class FirewallTutorialTest {
         )) {
             assertFalse(FirewallTutorial.isStepApplicable(FirewallTutorial.STEP_BLOCK_SWITCH, unsupported))
             assertFalse(FirewallTutorial.isStepApplicable(FirewallTutorial.STEP_UNBLOCK, unsupported))
-            val remaining = allSteps.count { FirewallTutorial.isStepApplicable(it, unsupported) }
-            assertEquals(7, remaining)
+            assertFalse(FirewallTutorial.isStepApplicable(FirewallTutorial.STEP_TEMP_BLOCK, unsupported))
+            assertFalse(FirewallTutorial.isStepApplicable(FirewallTutorial.STEP_TEMP_DURATION, unsupported))
+            assertEquals(11, allV3StepIds.count { FirewallTutorial.isStepApplicable(it, unsupported, shortcutAvailable = true) })
+            assertEquals(10, allV3StepIds.count { FirewallTutorial.isStepApplicable(it, unsupported, shortcutAvailable = false) })
         }
     }
 }

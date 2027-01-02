@@ -12,6 +12,7 @@
     <string name="fw_state_allowed">Allowed</string>
     <string name="fw_state_blocked">Blocked</string>
     <string name="fw_state_unverified">Unverified</string>
+    <string name="fw_state_paused">Paused</string>
 
     <string name="fw_support_shizuku_disconnected">Shizuku is not running. Start Shizuku (ADB shell UID 2000) to enable controls.</string>
     <string name="fw_support_shizuku_permission">Shizuku permission is required. Grant access to continue.</string>
@@ -27,12 +28,23 @@
     <string name="fw_notice_boot_reset">Device reboot detected: previous rules were cleared by Android.</string>
     <string name="fw_notice_corrupted_journal">Recovery journal is corrupted. Controls are disabled. Export a Bug Report TXT.</string>
     <string name="fw_notice_foreign_active">%1$d external OEM_DENY_3 rule(s) exist and will not be modified by this module.</string>
+    <string name="fw_notice_temp_pending_restore">%1$d temporary block(s) expired and are waiting to restore when Shizuku is ready.</string>
 
     <string name="fw_action_refresh">Refresh</string>
     <string name="fw_action_restore_all">Restore All Rules</string>
     <string name="fw_action_manage_shizuku">Manage Shizuku</string>
     <string name="fw_action_cancel">Cancel</string>
     <string name="fw_action_confirm_restore">Restore</string>
+    <string name="fw_action_apply">Apply</string>
+    <string name="fw_action_save">Save</string>
+    <string name="fw_action_create">Create</string>
+    <string name="fw_action_rename">Rename</string>
+    <string name="fw_action_duplicate">Duplicate</string>
+    <string name="fw_action_delete">Delete</string>
+    <string name="fw_action_edit_apps">Edit apps</string>
+    <string name="fw_action_close">Close</string>
+    <string name="fw_action_confirm">Confirm</string>
+    <string name="fw_action_unblock_now">Unblock now</string>
 
     <string name="fw_search_hint">Search app name or package</string>
     <string name="fw_filter_all">All (%1$d)</string>
@@ -41,13 +53,61 @@
     <string name="fw_apps_empty">No apps match the current filter.</string>
     <string name="fw_apps_loading">Loading installed apps…</string>
     <string name="fw_cd_clear_search">Clear search</string>
+    <string name="fw_cd_temp_block">Set temporary block duration</string>
 
     <string name="fw_badge_work">Work Profile</string>
     <string name="fw_badge_secure_folder">Secure Folder</string>
     <string name="fw_badge_secondary">User %1$d</string>
     <string name="fw_badge_system">System</string>
-    <string name="fw_badge_owned">Managed</string>
     <string name="fw_badge_foreign">External rule</string>
+
+    <string name="fw_source_manual">Manual</string>
+    <string name="fw_source_temp">Temporary</string>
+    <string name="fw_source_profile">Profile</string>
+    <string name="fw_source_routine">Routine</string>
+
+    <string name="fw_temp_remaining">Unblocks in %1$s</string>
+    <string name="fw_temp_pending_restore">Expired — pending restore</string>
+    <string name="fw_temp_dialog_title">Block duration: %1$s</string>
+    <string name="fw_temp_dialog_hint">Choose how long to block internet access. The app stays blocked if another active rule (such as a profile) still applies.</string>
+    <string name="fw_dur_15m">15m</string>
+    <string name="fw_dur_30m">30m</string>
+    <string name="fw_dur_1h">1h</string>
+    <string name="fw_dur_3h">3h</string>
+    <string name="fw_dur_manual">Until unblocked</string>
+    <string name="fw_dur_custom_label">Custom minutes</string>
+    <string name="fw_dur_custom_error">Enter a value between %1$d and %2$d minutes.</string>
+
+    <string name="fw_profile_default">Default</string>
+    <string name="fw_profile_active_tag">Active</string>
+    <string name="fw_profile_manager_title">Manage profiles</string>
+    <string name="fw_profile_rename_title">Rename profile</string>
+    <string name="fw_profile_name_hint">Profile name</string>
+    <string name="fw_profile_empty">No custom profiles yet. Create one above to group blocked apps.</string>
+    <string name="fw_profile_app_count">%1$d app(s)</string>
+    <string name="fw_profile_edit_apps_title">Edit apps: %1$s</string>
+
+    <string name="fw_routines_title">Samsung Modes &amp; Routines</string>
+    <string name="fw_routines_compat_note">Publishes Android Dynamic Shortcuts for Samsung Modes &amp; Routines (Apps → Open an app or do an app action). Discovery and execution require verification on One UI 180000.</string>
+    <string name="fw_routines_unavailable">Dynamic shortcuts are unavailable on this device or launcher configuration.</string>
+    <string name="fw_routines_published_count">Published Firewall shortcuts: %1$d</string>
+    <string name="fw_routines_master_enable">Enable Modes &amp; Routines actions</string>
+    <string name="fw_routines_profiles_header">Profiles exposed as shortcuts</string>
+    <string name="fw_routines_end_guide">Samsung Modes &amp; Routines may not auto-reverse app shortcuts when a routine ends. Create a separate end routine using Restore previous profile or Restore all rules if needed.</string>
+
+    <string name="fw_shortcut_profile_short">Profile: %1$s</string>
+    <string name="fw_shortcut_profile_long">Apply Firewall profile: %1$s</string>
+    <string name="fw_shortcut_enable_short">Resume Firewall</string>
+    <string name="fw_shortcut_enable_long">Enable or resume Firewall rules</string>
+    <string name="fw_shortcut_pause_short">Pause Firewall</string>
+    <string name="fw_shortcut_pause_long">Pause Firewall rules temporarily</string>
+    <string name="fw_shortcut_prev_short">Previous profile</string>
+    <string name="fw_shortcut_prev_long">Restore previous Firewall profile</string>
+    <string name="fw_shortcut_restore_short">Restore Firewall</string>
+    <string name="fw_shortcut_restore_long">Restore all Firewall-managed rules</string>
+
+    <string name="fw_routine_confirm_title">Confirm Firewall action</string>
+    <string name="fw_routine_confirm_body">Run “%1$s”? Automatic execution was paused for safety (%2$s).</string>
 
     <string name="fw_protect_self">Protected: DexAdvanced itself</string>
     <string name="fw_protect_shizuku">Protected: Shizuku manager</string>
@@ -63,21 +123,40 @@
     <string name="fw_restore_dialog_body">This restores %1$d rule(s) created by Internet Firewall back to their original state. External rules created by the system or other apps will not be touched.</string>
     <string name="fw_msg_blocked_ok">Blocked and verified: %1$s</string>
     <string name="fw_msg_allowed_ok">Allowed and verified: %1$s</string>
+    <string name="fw_msg_temp_blocked_ok">Temporarily blocked %1$s for %2$d min.</string>
+    <string name="fw_msg_kept_by_profile">Cleared manual/timer block for %1$s, but it stays blocked by profile “%2$s”.</string>
     <string name="fw_msg_action_failed">Action could not be verified: %1$s</string>
     <string name="fw_msg_restore_ok">Restored %1$d module-owned rule(s).</string>
     <string name="fw_msg_restore_partial">Restore incomplete: %1$d restored, %2$d failed (%3$s).</string>
     <string name="fw_msg_restore_empty">No module-owned rules to restore.</string>
+    <string name="fw_msg_profile_created">Created profile: %1$s</string>
+    <string name="fw_msg_profile_deleted">Profile deleted.</string>
+    <string name="fw_msg_profile_saved">Saved apps for profile: %1$s</string>
+    <string name="fw_msg_profile_applied">Profile applied (+%1$d blocked, -%2$d unblocked).</string>
+    <string name="fw_msg_profile_partial">Profile applied partially (+%1$d, -%2$d, %3$d failed).</string>
 
     <string name="fw_tour_intro_title">Internet Firewall</string>
     <string name="fw_tour_intro_desc">Block or allow Wi-Fi and mobile data per app using Shizuku (UID 2000)—no VPN, root, or AccessibilityService required.</string>
     <string name="fw_tour_status_title">Status &amp; actions</string>
     <string name="fw_tour_status_desc">Check Ready / Unavailable status and the blocked app count here. Warnings only appear if Shizuku permissions are missing or an error occurs. Technical details remain in the TXT Bug Report.</string>
+    <string name="fw_tour_profile_switch_title">Switch Firewall profiles</string>
+    <string name="fw_tour_profile_switch_desc">Use this dropdown to switch quickly between Default and your saved profiles using diff-based updates without flushing unrelated rules.</string>
+    <string name="fw_tour_profile_manage_title">Create &amp; manage profiles</string>
+    <string name="fw_tour_profile_manage_desc">Open the profile dropdown and choose Manage profiles to create, rename, duplicate, or delete rule profiles.</string>
+    <string name="fw_tour_profile_edit_title">Edit a profile’s apps</string>
+    <string name="fw_tour_profile_edit_desc">Inside Manage profiles, tap Edit apps to pick which unprotected apps each profile blocks while preserving your manual and temporary blocks.</string>
+    <string name="fw_tour_routines_title">Samsung Modes &amp; Routines</string>
+    <string name="fw_tour_routines_desc">From the profile dropdown, open Samsung Modes &amp; Routines to explicitly opt in shortcuts for profiles, pause, resume, or restore. Unverified intents always ask for confirmation.</string>
     <string name="fw_tour_search_title">Search apps</string>
     <string name="fw_tour_search_desc">Filter the list quickly by app name or package name.</string>
     <string name="fw_tour_filters_title">Filter by rule status</string>
     <string name="fw_tour_filters_desc">Switch between All, Blocked, and Allowed to review active rules.</string>
     <string name="fw_tour_block_title">Block an app’s internet</string>
     <string name="fw_tour_block_desc">Turn on an app’s switch to block Wi-Fi and mobile data in both foreground and background without force-stopping it. Critical system apps, Shizuku, DexAdvanced, and shared UIDs stay locked.</string>
+    <string name="fw_tour_temp_block_title">Temporary block timer</string>
+    <string name="fw_tour_temp_block_desc">Tap the timer icon beside an app to block it for 15m, 30m, 1h, 3h, or a custom duration. It stays blocked if another active rule still applies.</string>
+    <string name="fw_tour_temp_duration_title">Adjust or end a timer</string>
+    <string name="fw_tour_temp_duration_desc">Tap the timer icon again to extend, change the duration, or unblock early. Remaining time appears under the app name; expired rules wait safely if Shizuku disconnects.</string>
     <string name="fw_tour_state_title">Read network status badges</string>
     <string name="fw_tour_state_desc">Allowed means normal access, Blocked means verified denied, and Unverified means state could not be confirmed safely.</string>
     <string name="fw_tour_refresh_title">Refresh &amp; verify</string>

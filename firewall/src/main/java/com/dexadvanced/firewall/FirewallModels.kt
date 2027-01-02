@@ -48,6 +48,39 @@ enum class ProtectionReason(val blocksToggle: Boolean) {
     FOREIGN_RULE(true),
 }
 
+/** Distinct ownership sources for a firewall rule on a single app/UID. */
+enum class RuleSource {
+    MANUAL,
+    TEMPORARY,
+    PROFILE,
+    AUTOMATION,
+    EXTERNAL,
+}
+
+/** Duration choices for per-app blocking. */
+enum class TempBlockDuration(val minutes: Int?) {
+    MIN_15(15),
+    MIN_30(30),
+    HOUR_1(60),
+    HOUR_3(180),
+    CUSTOM(null),
+    MANUAL(null),
+}
+
+/** Allowed Samsung Modes and Routines actions exposed via Android Dynamic Shortcuts. */
+enum class RoutineActionType(val key: String) {
+    APPLY_PROFILE("apply_profile"),
+    ENABLE_RESUME("enable_resume"),
+    PAUSE("pause"),
+    RESTORE_PREVIOUS_PROFILE("restore_previous_profile"),
+    RESTORE_ALL("restore_all");
+
+    companion object {
+        fun fromKey(raw: String?): RoutineActionType? =
+            entries.firstOrNull { it.key == raw }
+    }
+}
+
 data class HelpCapabilities(
     val hasGetChain3: Boolean = false,
     val hasSetChain3: Boolean = false,
@@ -97,6 +130,45 @@ data class FirewallProbeResult(
     val probedAtMs: Long = 0L,
 )
 
+data class TempBlockRule(
+    val uid: Int,
+    val userId: Int,
+    val packageName: String,
+    val label: String,
+    val durationMinutes: Int,
+    val startedAtElapsedMs: Long,
+    val expiresAtElapsedMs: Long,
+    val expiresAtWallMs: Long,
+    val bootId: String,
+    val pendingRestore: Boolean = false,
+)
+
+data class FirewallProfile(
+    val id: String,
+    val name: String,
+    val blockedPackages: Set<String> = emptySet(),
+    val createdAtMs: Long = 0L,
+    val updatedAtMs: Long = 0L,
+)
+
+data class RoutineIntegrationConfig(
+    val enabled: Boolean = false,
+    val allowEnableResume: Boolean = false,
+    val allowPause: Boolean = false,
+    val allowRestorePrevious: Boolean = false,
+    val allowRestoreAll: Boolean = false,
+    val enabledProfileIds: Set<String> = emptySet(),
+    val shortcutToken: String = "",
+    val lastActionSummary: String = "",
+    val lastActionAtMs: Long = 0L,
+)
+
+data class PendingRoutineConfirmation(
+    val actionType: RoutineActionType,
+    val profileId: String? = null,
+    val reason: String,
+)
+
 data class FirewallAppEntry(
     val packageName: String,
     val label: String,
@@ -114,6 +186,9 @@ data class FirewallAppEntry(
     val networkState: NetworkAccessState = NetworkAccessState.UNVERIFIED,
     val managedByModule: Boolean = false,
     val foreignRule: Boolean = false,
+    val sources: Set<RuleSource> = emptySet(),
+    val tempBlockRemainingMs: Long? = null,
+    val tempBlockPendingRestore: Boolean = false,
     val lastVerifiedAtMs: Long = 0L,
     val lastError: String = "",
 ) {
@@ -145,12 +220,24 @@ data class FirewallStoreState(
     val initialChain3Enabled: Boolean? = null,
     val moduleActivatedChain3: Boolean = false,
     val ownedRules: Map<Int, OwnedRule> = emptyMap(),
+    val manualBlockedUids: Set<Int> = emptySet(),
+    val tempBlocks: Map<Int, TempBlockRule> = emptyMap(),
+    val profiles: List<FirewallProfile> = emptyList(),
+    val activeProfileId: String? = null,
+    val previousProfileId: String? = null,
+    val activeProfileAppliedByRoutine: Boolean = false,
+    val pausedByRoutine: Boolean = false,
+    val routineConfig: RoutineIntegrationConfig = RoutineIntegrationConfig(),
     val events: List<FirewallAuditEvent> = emptyList(),
     val corrupted: Boolean = false,
 ) {
+    val activeProfile: FirewallProfile?
+        get() = activeProfileId?.let { id -> profiles.firstOrNull { it.id == id } }
+
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 1
+        const val CURRENT_SCHEMA_VERSION = 2
         const val MAX_EVENTS = 100
+        const val MAX_PROFILES = 32
     }
 }
 
@@ -163,8 +250,12 @@ data class FirewallUiState(
     val isBusy: Boolean = false,
     val busyPackage: String? = null,
     val bootResetDetected: Boolean = false,
+    val pendingRoutineConfirmation: PendingRoutineConfirmation? = null,
+    val publishedShortcutCount: Int = 0,
+    val shortcutAvailable: Boolean = true,
     val lastMessage: String = "",
     val lastRefreshMs: Long = 0L,
+    val nowElapsedMs: Long = 0L,
 ) {
     val blockedCount: Int
         get() = apps.count { it.networkState == NetworkAccessState.BLOCKED }
@@ -174,4 +265,10 @@ data class FirewallUiState(
 
     val ownedRuleCount: Int
         get() = store.ownedRules.size
+
+    val tempBlockCount: Int
+        get() = store.tempBlocks.size
+
+    val pendingTempRestoreCount: Int
+        get() = store.tempBlocks.values.count { it.pendingRestore }
 }
