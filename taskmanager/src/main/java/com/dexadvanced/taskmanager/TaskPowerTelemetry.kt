@@ -288,8 +288,16 @@ object TaskPowerTelemetry {
         val cutoff = endMs - windowMs
         val windowPts = points.filter { it.timestampMs >= cutoff }
         if (windowPts.size <= maxPoints) return windowPts
-        val step = (windowPts.size - 1).toDouble() / (maxPoints - 1).coerceAtLeast(1)
-        return (0 until maxPoints).map { i -> windowPts[(i * step).toInt().coerceIn(0, windowPts.lastIndex)] }
+        val bucketCount = maxPoints.coerceAtLeast(1)
+        val out = ArrayList<TimeSeriesPoint>(bucketCount)
+        for (i in 0 until bucketCount) {
+            val start = (i * windowPts.size) / bucketCount
+            val end = (((i + 1) * windowPts.size) / bucketCount).coerceAtLeast(start + 1).coerceAtMost(windowPts.size)
+            val slice = windowPts.subList(start, end)
+            val gap = slice.firstOrNull { it.value == null }
+            out.add(gap ?: slice.last())
+        }
+        return out
     }
 
     fun sliceAndDecimateDual(points: List<DualSeriesPoint>, windowMs: Long, maxPoints: Int = 120): List<DualSeriesPoint> {
@@ -298,7 +306,15 @@ object TaskPowerTelemetry {
         val cutoff = endMs - windowMs
         val windowPts = points.filter { it.timestampMs >= cutoff }
         if (windowPts.size <= maxPoints) return windowPts
-        val step = (windowPts.size - 1).toDouble() / (maxPoints - 1).coerceAtLeast(1)
-        return (0 until maxPoints).map { i -> windowPts[(i * step).toInt().coerceIn(0, windowPts.lastIndex)] }
+        val bucketCount = maxPoints.coerceAtLeast(1)
+        val out = ArrayList<DualSeriesPoint>(bucketCount)
+        for (i in 0 until bucketCount) {
+            val start = (i * windowPts.size) / bucketCount
+            val end = (((i + 1) * windowPts.size) / bucketCount).coerceAtLeast(start + 1).coerceAtMost(windowPts.size)
+            val slice = windowPts.subList(start, end)
+            val gap = slice.firstOrNull { it.primary == null && it.secondary == null }
+            out.add(gap ?: slice.last())
+        }
+        return out
     }
 }

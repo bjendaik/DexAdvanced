@@ -83,9 +83,9 @@ class TaskPowerTelemetryTest {
     @Test
     fun historyTrimsBeyond60SecondsAndPreservesNullGaps() {
         var history = emptyList<TimeSeriesPoint>()
-        history = TaskPowerTelemetry.appendHistory(history, TimeSeriesPoint(1_000L, 10.0))
-        history = TaskPowerTelemetry.appendHistory(history, TimeSeriesPoint(30_000L, null))
-        history = TaskPowerTelemetry.appendHistory(history, TimeSeriesPoint(65_000L, 25.0))
+        history = TaskPowerTelemetry.appendHistory(history, TimeSeriesPoint(1_000L, 10.0), windowMs = TaskPowerTelemetry.HISTORY_WINDOW_MS)
+        history = TaskPowerTelemetry.appendHistory(history, TimeSeriesPoint(30_000L, null), windowMs = TaskPowerTelemetry.HISTORY_WINDOW_MS)
+        history = TaskPowerTelemetry.appendHistory(history, TimeSeriesPoint(65_000L, 25.0), windowMs = TaskPowerTelemetry.HISTORY_WINDOW_MS)
         assertEquals(2, history.size)
         assertNull(history[0].value)
         assertEquals(25.0, history[1].value!!, 0.01)

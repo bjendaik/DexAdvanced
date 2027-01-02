@@ -10,7 +10,7 @@ package com.dexadvanced.taskmanager
  */
 object AppNetworkParsers {
     private val wsRegex = Regex("\\s+")
-    private val identLineRegex = Regex("ident=\\[\\{[^}]*type=([0-9A-Z_]+)[^}]*}", RegexOption.IGNORE_CASE)
+    private val identLineRegex = Regex("""ident=\[\{[^}]*?\btype=([0-9A-Z_]+)[^}]*}""", RegexOption.IGNORE_CASE)
     private val identUidRegex = Regex("uid=(\\d+)\\s+set=([A-Z_0-9]+)", RegexOption.IGNORE_CASE)
     private val rxBytesRegex = Regex("rb=(\\d+)")
     private val txBytesRegex = Regex("tb=(\\d+)")

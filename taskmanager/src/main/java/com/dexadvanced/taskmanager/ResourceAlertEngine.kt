@@ -65,8 +65,8 @@ class ResourceAlertEngine(
                 if (nowMs - since >= sustainMs) {
                     val alert = ActiveAlert(c.metric, value, c.threshold, nowMs)
                     active.add(alert)
-                    val lastNotif = lastNotifiedMs[c.metric] ?: 0L
-                    if (activeSet.add(c.metric) && (nowMs - lastNotif >= cooldownMs)) {
+                    val lastNotif = lastNotifiedMs[c.metric]
+                    if (activeSet.add(c.metric) && (lastNotif == null || nowMs - lastNotif >= cooldownMs)) {
                         lastNotifiedMs[c.metric] = nowMs
                         triggered.add(alert)
                     }

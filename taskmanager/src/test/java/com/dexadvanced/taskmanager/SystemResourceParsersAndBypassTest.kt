@@ -181,7 +181,7 @@ class SystemResourceParsersAndBypassTest {
 
     @Test
     fun tutorialDev3PreservesAllDev1IdsAndHasVersion2() {
-        assertEquals(2, TaskManagerTutorial.GUIDE_VERSION)
+        assertEquals(3, TaskManagerTutorial.GUIDE_VERSION)
         val preserved = setOf(
             TaskManagerTutorial.STEP_INTRO,
             TaskManagerTutorial.STEP_SHIZUKU,
