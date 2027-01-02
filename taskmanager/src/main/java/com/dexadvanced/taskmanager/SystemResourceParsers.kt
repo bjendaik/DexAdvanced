@@ -5,7 +5,7 @@ import kotlin.math.abs
 /**
  * Pure read-only parsers for extended Performance tab resources:
  * - CPU per-core ticks and cpufreq scaling frequencies
- * - RAM buffers/cached + Swap/ZRAM (/proc/meminfo, /proc/swaps, /sys/block/zram*/mm_stat)
+ * - RAM buffers/cached + Swap/ZRAM (/proc/meminfo, /proc/swaps, /sys/block/zramX/mm_stat)
  * - GPU (Qualcomm Adreno KGSL + generic devfreq fallback; never faked from CPU)
  * - Storage I/O (/proc/diskstats, physical block device filter excluding partitions/dm/loop/zram)
  * - Network (/proc/net/dev excluding loopback and virtual duplicate interfaces, monotonic delta)
