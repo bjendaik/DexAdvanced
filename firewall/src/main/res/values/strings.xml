@@ -92,23 +92,25 @@
     <string name="fw_profile_edit_apps_title">Edit apps: %1$s</string>
 
     <string name="fw_routines_title">Samsung Modes &amp; Routines</string>
-    <string name="fw_routines_compat_note">Publishes only Firewall and Profile dynamic shortcuts for Samsung Modes &amp; Routines (Apps → Open an app or do an app action). Profile shortcuts auto-sync when profiles are created, renamed, or deleted.</string>
+    <string name="fw_routines_compat_note">Publishes explicit ON/OFF Dynamic Shortcut pairs for Firewall and each enabled profile (Apps → Open an app or do an app action). Profile pairs auto-sync on create, rename, and delete.</string>
     <string name="fw_routines_unavailable">Dynamic shortcuts are unavailable on this device or launcher configuration.</string>
     <string name="fw_routines_published_count">Published Firewall shortcuts: %1$d</string>
     <string name="fw_routines_shortcut_limit_warning">%1$d shortcut(s) could not be published because Android allows %2$d dynamic shortcuts per activity (%3$d used by other modules).</string>
     <string name="fw_routines_active_state">Active routine session: %1$s</string>
     <string name="fw_routines_pending_sync">waiting for Shizuku</string>
     <string name="fw_routines_master_enable">Enable Modes &amp; Routines shortcuts</string>
-    <string name="fw_routines_firewall_toggle">Firewall shortcut (start/stop)</string>
-    <string name="fw_routines_profiles_header">Profile shortcuts</string>
-    <string name="fw_routines_start_only_note">Standard Android Dynamic Shortcuts only send a START launch to the app. Samsung Modes &amp; Routines does not automatically send a STOP callback when a routine ends, so shortcuts never blind-toggle.</string>
+    <string name="fw_routines_firewall_toggle">Firewall shortcuts (Enable / Disable)</string>
+    <string name="fw_routines_profiles_header">Profile shortcut pairs (Enable / Disable)</string>
+    <string name="fw_routines_start_only_note">Samsung Modes &amp; Routines has no public API for third-party reversible actions. Use the Enable shortcut when starting a routine and the matching Disable shortcut in a separate end routine. Shortcuts never blind-toggle.</string>
 
-    <string name="fw_shortcut_firewall_short">Firewall</string>
-    <string name="fw_shortcut_firewall_long">Enable Firewall (START)</string>
-    <string name="fw_shortcut_firewall_stop_long">Turn off Firewall (STOP)</string>
-    <string name="fw_shortcut_profile_short">Profile: %1$s</string>
-    <string name="fw_shortcut_profile_long">Apply Firewall profile: %1$s (START)</string>
-    <string name="fw_shortcut_profile_stop_long">Stop Firewall profile: %1$s (STOP)</string>
+    <string name="fw_shortcut_firewall_on_short">Enable Firewall</string>
+    <string name="fw_shortcut_firewall_on_long">Enable Firewall</string>
+    <string name="fw_shortcut_firewall_off_short">Disable Firewall</string>
+    <string name="fw_shortcut_firewall_off_long">Disable Firewall</string>
+    <string name="fw_shortcut_profile_on_short">Enable profile: %1$s</string>
+    <string name="fw_shortcut_profile_on_long">Enable profile: %1$s</string>
+    <string name="fw_shortcut_profile_off_short">Disable profile: %1$s</string>
+    <string name="fw_shortcut_profile_off_long">Disable profile: %1$s</string>
 
     <string name="fw_routine_confirm_title">Confirm Firewall action</string>
     <string name="fw_routine_confirm_body">Run “%1$s”? Automatic execution was paused for safety (%2$s).</string>
@@ -150,7 +152,7 @@
     <string name="fw_tour_profile_edit_title">Edit a profile’s apps</string>
     <string name="fw_tour_profile_edit_desc">Tap Edit apps on any profile card to choose which unprotected apps it blocks while preserving manual and temporary blocks.</string>
     <string name="fw_tour_routines_title">Samsung Modes &amp; Routines</string>
-    <string name="fw_tour_routines_desc">Open the Routines tab to manage Firewall and Profile dynamic shortcuts. Profile shortcuts auto-sync when created, renamed, or deleted. Standard shortcuts send START only (never blind-toggle), and unverified intents always ask for confirmation.</string>
+    <string name="fw_tour_routines_desc">Open the Routines tab to manage explicit Enable/Disable shortcut pairs for Firewall and each profile. Pairs auto-sync when profiles are created, renamed, or deleted. Pick Enable when a routine starts and Disable in a separate end routine—no blind toggling. Unverified intents always ask for confirmation.</string>
     <string name="fw_tour_search_title">Search apps</string>
     <string name="fw_tour_search_desc">Filter the list quickly by app name or package name from the Search box.</string>
     <string name="fw_tour_filters_title">Filter by rule status</string>

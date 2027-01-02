@@ -421,7 +421,7 @@ internal fun ModesRoutinesLayout(
                         state.store.profiles.firstOrNull { it.id == pid }?.name
                     }
                     val detailParts = buildList {
-                        if (state.store.firewallRoutineActive) add(stringResource(R.string.fw_shortcut_firewall_short))
+                        if (state.store.firewallRoutineActive) add(stringResource(R.string.fw_title))
                         if (activeNames.isNotEmpty()) add(activeNames.joinToString(", "))
                         if (state.store.routinePendingReconcile) add(stringResource(R.string.fw_routines_pending_sync))
                     }.joinToString(" • ")

@@ -7,9 +7,13 @@ import java.security.MessageDigest
  * for Samsung Modes and Routines integration (DEV8+).
  *
  * Security & correctness invariants:
- * - Only two shortcut types exist: `FIREWALL` (`fw_firewall`) and `PROFILE` (`fw_profile_<id>`).
- * - Legacy DEV4–DEV7 action keys (`enable_resume`, `pause`, `restore_previous_profile`, `restore_all`)
- *   are explicitly rejected so outdated routines never trigger the wrong behavior.
+ * - Only two shortcut families exist, each published as an explicit ON/OFF pair:
+ *   - `FIREWALL`: `fw_firewall_on` (START) and `fw_firewall_off` (STOP).
+ *   - `PROFILE`: `fw_profile_on_<id>` (START) and `fw_profile_off_<id>` (STOP).
+ * - Legacy DEV4–DEV8 shortcut IDs (`fw_enable`, `fw_pause`, `fw_restore_prev`, `fw_restore_all`,
+ *   `fw_firewall`, and single `fw_profile_<id>`) are purged on sync.
+ * - Legacy DEV4–DEV7 action keys (`enable_resume`, `pause`, `restore_previous_profile`, `restore_all`,
+ *   `apply_profile`) are explicitly rejected so outdated routines never trigger the wrong behavior.
  * - Requires an explicit `START` or `STOP` phase — NEVER blind-toggles.
  * - Handles duplicate START/STOP events and overlapping routines via an explicit active stack.
  * - Preserves manual/temp block configs and other DexAdvanced modules' dynamic shortcuts.
@@ -22,15 +26,19 @@ object FirewallRoutinePolicy {
     const val EXTRA_TOKEN = "com.dexadvanced.firewall.extra.TOKEN"
 
     const val SHORTCUT_PREFIX = "fw_"
-    const val SHORTCUT_FIREWALL = "fw_firewall"
+    const val SHORTCUT_FIREWALL_ON = "fw_firewall_on"
+    const val SHORTCUT_FIREWALL_OFF = "fw_firewall_off"
     const val SHORTCUT_PROFILE_PREFIX = "fw_profile_"
+    const val SHORTCUT_PROFILE_ON_PREFIX = "fw_profile_on_"
+    const val SHORTCUT_PROFILE_OFF_PREFIX = "fw_profile_off_"
 
-    /** Retired shortcut IDs from DEV4–DEV7 that must be purged on sync. */
+    /** Retired shortcut IDs from DEV4–DEV8 that must be purged on sync. */
     val LEGACY_SHORTCUT_IDS = setOf(
         "fw_enable",
         "fw_pause",
         "fw_restore_prev",
         "fw_restore_all",
+        "fw_firewall",
     )
 
     /** Retired action keys from DEV4–DEV7 that must be rejected on incoming Intents. */
@@ -44,8 +52,14 @@ object FirewallRoutinePolicy {
 
     const val DUPLICATE_WINDOW_MS = 2_000L
 
-    fun profileShortcutId(profileId: String): String =
+    fun legacyProfileShortcutId(profileId: String): String =
         "$SHORTCUT_PROFILE_PREFIX$profileId"
+
+    fun profileOnShortcutId(profileId: String): String =
+        "$SHORTCUT_PROFILE_ON_PREFIX$profileId"
+
+    fun profileOffShortcutId(profileId: String): String =
+        "$SHORTCUT_PROFILE_OFF_PREFIX$profileId"
 
     fun isFirewallShortcutId(shortcutId: String?): Boolean =
         shortcutId != null && shortcutId.startsWith(SHORTCUT_PREFIX)
@@ -153,12 +167,16 @@ object FirewallRoutinePolicy {
                 }
 
                 RoutineEventPhase.STOP -> {
-                    if (!store.firewallRoutineActive) {
-                        RoutineTransition(store, changed = false, needsReconcile = false, summary = "firewall_stop:not_active")
+                    if (!store.firewallRoutineActive && store.pausedByRoutine) {
+                        RoutineTransition(store, changed = false, needsReconcile = false, summary = "firewall_stop:already_paused")
                     } else if (store.activeProfileRoutineStack.isNotEmpty()) {
                         // An overlapping profile routine still holds Firewall active; release only our lease.
-                        val next = store.copy(firewallRoutineActive = false)
-                        RoutineTransition(next, changed = true, needsReconcile = false, summary = "firewall_stop:kept_by_profile_routine")
+                        if (!store.firewallRoutineActive) {
+                            RoutineTransition(store, changed = false, needsReconcile = false, summary = "firewall_stop:kept_by_profile_routine")
+                        } else {
+                            val next = store.copy(firewallRoutineActive = false)
+                            RoutineTransition(next, changed = true, needsReconcile = false, summary = "firewall_stop:kept_by_profile_routine")
+                        }
                     } else {
                         val next = store.copy(
                             firewallRoutineActive = false,
@@ -200,7 +218,16 @@ object FirewallRoutinePolicy {
 
                     RoutineEventPhase.STOP -> {
                         if (pid !in store.activeProfileRoutineStack) {
-                            RoutineTransition(store, changed = false, needsReconcile = false, summary = "profile_stop:not_active")
+                            if (store.activeProfileId == pid) {
+                                // Explicitly deactivate a manually-applied profile without affecting other rules.
+                                val next = store.copy(
+                                    activeProfileId = null,
+                                    activeProfileAppliedByRoutine = false,
+                                )
+                                RoutineTransition(next, changed = true, needsReconcile = true, summary = "profile_stop:deactivated_manual")
+                            } else {
+                                RoutineTransition(store, changed = false, needsReconcile = false, summary = "profile_stop:not_active")
+                            }
                         } else {
                             val remainingStack = store.activeProfileRoutineStack.filterNot { it == pid }
                             if (remainingStack.isNotEmpty()) {

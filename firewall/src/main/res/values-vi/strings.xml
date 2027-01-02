@@ -92,23 +92,25 @@
     <string name="fw_profile_edit_apps_title">Chọn ứng dụng: %1$s</string>
 
     <string name="fw_routines_title">Chế độ &amp; Lịch trình Samsung</string>
-    <string name="fw_routines_compat_note">Chỉ công bố 2 loại Dynamic Shortcut cho Chế độ &amp; Lịch trình Samsung (Ứng dụng → Mở ứng dụng hoặc thực hiện thao tác): Tường lửa và Hồ sơ. Shortcut hồ sơ tự đồng bộ khi tạo, đổi tên hoặc xóa.</string>
+    <string name="fw_routines_compat_note">Công bố cặp Dynamic Shortcut Bật/Tắt tường minh cho Tường lửa và từng hồ sơ (Ứng dụng → Mở ứng dụng hoặc thực hiện thao tác). Cặp shortcut hồ sơ tự đồng bộ khi tạo, đổi tên hoặc xóa.</string>
     <string name="fw_routines_unavailable">Dynamic shortcut không khả dụng trên thiết bị hoặc trình khởi chạy hiện tại.</string>
     <string name="fw_routines_published_count">Shortcut Firewall đã công bố: %1$d</string>
     <string name="fw_routines_shortcut_limit_warning">Không thể công bố %1$d shortcut vì Android giới hạn %2$d dynamic shortcut mỗi activity (%3$d đang dùng bởi module khác).</string>
     <string name="fw_routines_active_state">Phiên lịch trình đang chạy: %1$s</string>
     <string name="fw_routines_pending_sync">đang chờ Shizuku</string>
     <string name="fw_routines_master_enable">Bật tích hợp Chế độ &amp; Lịch trình</string>
-    <string name="fw_routines_firewall_toggle">Shortcut Tường lửa (bắt đầu/dừng)</string>
-    <string name="fw_routines_profiles_header">Shortcut hồ sơ</string>
-    <string name="fw_routines_start_only_note">Dynamic Shortcut chuẩn của Android chỉ gửi sự kiện BẮT ĐẦU (START) khi mở ứng dụng. Chế độ &amp; Lịch trình Samsung không tự gửi sự kiện DỪNG (STOP) khi kết thúc, nên module tuyệt đối không đảo trạng thái mù (toggle).</string>
+    <string name="fw_routines_firewall_toggle">Cặp shortcut Tường lửa (Bật / Tắt)</string>
+    <string name="fw_routines_profiles_header">Cặp shortcut hồ sơ (Bật / Tắt)</string>
+    <string name="fw_routines_start_only_note">Samsung Modes &amp; Routines không mở API công khai cho hành động đảo ngược của bên thứ ba. Hãy dùng shortcut Bật khi bắt đầu lịch trình và shortcut Tắt tương ứng ở lịch trình kết thúc riêng. Tuyệt đối không toggle mù.</string>
 
-    <string name="fw_shortcut_firewall_short">Tường lửa</string>
-    <string name="fw_shortcut_firewall_long">Bật Tường lửa (BẮT ĐẦU)</string>
-    <string name="fw_shortcut_firewall_stop_long">Tắt Tường lửa (DỪNG)</string>
-    <string name="fw_shortcut_profile_short">Hồ sơ: %1$s</string>
-    <string name="fw_shortcut_profile_long">Áp dụng hồ sơ Firewall: %1$s (BẮT ĐẦU)</string>
-    <string name="fw_shortcut_profile_stop_long">Ngừng hồ sơ Firewall: %1$s (DỪNG)</string>
+    <string name="fw_shortcut_firewall_on_short">Bật tường lửa</string>
+    <string name="fw_shortcut_firewall_on_long">Bật tường lửa</string>
+    <string name="fw_shortcut_firewall_off_short">Tắt tường lửa</string>
+    <string name="fw_shortcut_firewall_off_long">Tắt tường lửa</string>
+    <string name="fw_shortcut_profile_on_short">Bật hồ sơ: %1$s</string>
+    <string name="fw_shortcut_profile_on_long">Bật hồ sơ: %1$s</string>
+    <string name="fw_shortcut_profile_off_short">Tắt hồ sơ: %1$s</string>
+    <string name="fw_shortcut_profile_off_long">Tắt hồ sơ: %1$s</string>
 
     <string name="fw_routine_confirm_title">Xác nhận hành động Firewall</string>
     <string name="fw_routine_confirm_body">Thực hiện “%1$s”? Thực thi tự động bị chặn để đảm bảo an toàn (%2$s).</string>
@@ -150,7 +152,7 @@
     <string name="fw_tour_profile_edit_title">Chỉnh sửa ứng dụng của hồ sơ</string>
     <string name="fw_tour_profile_edit_desc">Nhấn Chọn ứng dụng trên từng thẻ hồ sơ để thiết lập danh sách bị chặn mà vẫn giữ chặn thủ công và chặn tạm thời.</string>
     <string name="fw_tour_routines_title">Chế độ &amp; Lịch trình Samsung</string>
-    <string name="fw_tour_routines_desc">Mở tab Lịch trình để quản lý 2 loại shortcut: Tường lửa và Hồ sơ. Shortcut hồ sơ tự đồng bộ khi tạo, đổi tên hoặc xóa. Dynamic shortcut chuẩn chỉ gửi START (không toggle mù); Intent không xác minh được luôn yêu cầu xác nhận.</string>
+    <string name="fw_tour_routines_desc">Mở tab Lịch trình để quản lý cặp shortcut Bật/Tắt tường minh cho Tường lửa và từng hồ sơ. Cặp shortcut tự đồng bộ khi tạo, đổi tên hoặc xóa hồ sơ. Chọn Bật khi bắt đầu lịch trình và Tắt ở lịch trình kết thúc riêng—không toggle mù. Intent không xác minh được luôn yêu cầu xác nhận.</string>
     <string name="fw_tour_search_title">Tìm kiếm ứng dụng</string>
     <string name="fw_tour_search_desc">Lọc nhanh danh sách theo tên ứng dụng hoặc package name từ ô Tìm kiếm.</string>
     <string name="fw_tour_filters_title">Bộ lọc trạng thái</string>

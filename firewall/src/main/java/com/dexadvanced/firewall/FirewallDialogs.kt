@@ -287,14 +287,14 @@ internal fun RoutineConfirmationDialog(
 ) {
     val actionLabel = when (pending.actionType) {
         RoutineActionType.FIREWALL -> when (pending.phase) {
-            RoutineEventPhase.START -> stringResource(R.string.fw_shortcut_firewall_long)
-            RoutineEventPhase.STOP -> stringResource(R.string.fw_shortcut_firewall_stop_long)
+            RoutineEventPhase.START -> stringResource(R.string.fw_shortcut_firewall_on_long)
+            RoutineEventPhase.STOP -> stringResource(R.string.fw_shortcut_firewall_off_long)
         }
         RoutineActionType.PROFILE -> {
             val name = store.profiles.firstOrNull { it.id == pending.profileId }?.name ?: pending.profileId.orEmpty()
             when (pending.phase) {
-                RoutineEventPhase.START -> stringResource(R.string.fw_shortcut_profile_long, name)
-                RoutineEventPhase.STOP -> stringResource(R.string.fw_shortcut_profile_stop_long, name)
+                RoutineEventPhase.START -> stringResource(R.string.fw_shortcut_profile_on_long, name)
+                RoutineEventPhase.STOP -> stringResource(R.string.fw_shortcut_profile_off_long, name)
             }
         }
     }

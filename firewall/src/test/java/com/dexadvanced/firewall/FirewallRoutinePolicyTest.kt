@@ -356,6 +356,53 @@ class FirewallRoutinePolicyTest {
     }
 
     @Test
+    fun applyRoutineEvent_explicitStopDeactivatesManuallyActiveFirewallAndProfile() {
+        // Firewall running manually (not started via routine) -> Disable Firewall pauses safely and keeps rules.
+        val fwOff = FirewallRoutinePolicy.applyRoutineEvent(
+            enabledStore(paused = false, activeProfileId = null),
+            RoutineActionType.FIREWALL,
+            RoutineEventPhase.STOP,
+            null,
+        )
+        assertTrue(fwOff.changed)
+        assertTrue(fwOff.needsReconcile)
+        assertTrue(fwOff.nextStore.pausedByRoutine)
+        assertEquals(setOf(10200), fwOff.nextStore.manualBlockedUids)
+
+        // Second Disable Firewall call is an idempotent no-op.
+        val fwOffDup = FirewallRoutinePolicy.applyRoutineEvent(
+            fwOff.nextStore,
+            RoutineActionType.FIREWALL,
+            RoutineEventPhase.STOP,
+            null,
+        )
+        assertFalse(fwOffDup.changed)
+        assertFalse(fwOffDup.needsReconcile)
+
+        // Profile Work applied manually -> Disable profile Work clears only activeProfileId.
+        val profOff = FirewallRoutinePolicy.applyRoutineEvent(
+            enabledStore(paused = false, activeProfileId = "prof-work"),
+            RoutineActionType.PROFILE,
+            RoutineEventPhase.STOP,
+            "prof-work",
+        )
+        assertTrue(profOff.changed)
+        assertTrue(profOff.needsReconcile)
+        assertNull(profOff.nextStore.activeProfileId)
+        assertEquals(setOf(10200), profOff.nextStore.manualBlockedUids)
+
+        // Disable a DIFFERENT inactive profile does not touch active Work profile.
+        val otherOff = FirewallRoutinePolicy.applyRoutineEvent(
+            enabledStore(paused = false, activeProfileId = "prof-work"),
+            RoutineActionType.PROFILE,
+            RoutineEventPhase.STOP,
+            "prof-sleep",
+        )
+        assertFalse(otherOff.changed)
+        assertEquals("prof-work", otherOff.nextStore.activeProfileId)
+    }
+
+    @Test
     fun duplicateDebounce_andShortcutSlotBudgetPreserveOtherModules() {
         // Same action + phase within 2s is debounced.
         assertTrue(FirewallRoutinePolicy.isDuplicateTrigger("firewall:start:", 10_000L, "firewall:start:", 11_500L))
@@ -364,13 +411,21 @@ class FirewallRoutinePolicyTest {
         // Same action + phase after window is NOT debounced.
         assertFalse(FirewallRoutinePolicy.isDuplicateTrigger("firewall:start:", 10_000L, "firewall:start:", 13_000L))
 
-        val desired = listOf("fw_firewall", "fw_profile_a", "fw_profile_b", "fw_profile_c")
+        val desired = listOf(
+            FirewallRoutinePolicy.SHORTCUT_FIREWALL_ON,
+            FirewallRoutinePolicy.SHORTCUT_FIREWALL_OFF,
+            FirewallRoutinePolicy.profileOnShortcutId("a"),
+            FirewallRoutinePolicy.profileOffShortcutId("a"),
+        )
         val selected = FirewallRoutinePolicy.selectShortcutSlots(
             desiredIds = desired,
             maxPerActivity = 4,
             otherModuleShortcutCount = 2,
         )
-        assertEquals(listOf("fw_firewall", "fw_profile_a"), selected)
+        assertEquals(
+            listOf(FirewallRoutinePolicy.SHORTCUT_FIREWALL_ON, FirewallRoutinePolicy.SHORTCUT_FIREWALL_OFF),
+            selected,
+        )
 
         val status = FirewallRoutinePolicy.computeSyncStatus(
             desiredCount = desired.size,
@@ -383,8 +438,11 @@ class FirewallRoutinePolicyTest {
         assertEquals(2, status.truncatedCount)
         assertEquals(2, status.otherModuleCount)
 
-        assertTrue(FirewallRoutinePolicy.isFirewallShortcutId(FirewallRoutinePolicy.SHORTCUT_FIREWALL))
-        assertTrue(FirewallRoutinePolicy.isFirewallShortcutId(FirewallRoutinePolicy.profileShortcutId("p1")))
+        assertTrue(FirewallRoutinePolicy.isFirewallShortcutId(FirewallRoutinePolicy.SHORTCUT_FIREWALL_ON))
+        assertTrue(FirewallRoutinePolicy.isFirewallShortcutId(FirewallRoutinePolicy.SHORTCUT_FIREWALL_OFF))
+        assertTrue(FirewallRoutinePolicy.isFirewallShortcutId(FirewallRoutinePolicy.profileOnShortcutId("p1")))
+        assertTrue(FirewallRoutinePolicy.isFirewallShortcutId(FirewallRoutinePolicy.profileOffShortcutId("p1")))
+        assertTrue("fw_firewall" in FirewallRoutinePolicy.LEGACY_SHORTCUT_IDS)
         assertFalse(FirewallRoutinePolicy.isFirewallShortcutId("workspace_open"))
         assertFalse(FirewallRoutinePolicy.isFirewallShortcutId(null))
     }

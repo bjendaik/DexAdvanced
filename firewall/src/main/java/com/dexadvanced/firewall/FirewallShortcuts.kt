@@ -10,16 +10,21 @@ import android.graphics.drawable.Icon
 /**
  * Publishes and cleans up Android Dynamic Shortcuts for Samsung Modes and Routines integration.
  *
- * DEV8 publishes ONLY two shortcut types:
- * 1. `fw_firewall` — Firewall (explicit START phase; no blind toggle).
- * 2. `fw_profile_<id>` — One shortcut per user profile (stable ID, auto-synced on create/rename/delete).
+ * DEV9 publishes explicit ON/OFF pairs for only two shortcut types:
+ * 1. Firewall: `fw_firewall_on` (START) and `fw_firewall_off` (STOP).
+ * 2. Profile: `fw_profile_on_<id>` (START) and `fw_profile_off_<id>` (STOP) per enabled profile,
+ *    auto-synced on profile create, rename, and delete using stable UUID IDs.
  *
  * Safety invariants:
  * - Only manages shortcuts prefixed with `fw_`. Never removes or overwrites other modules' shortcuts.
  * - Computes available slot budget AFTER counting existing non-`fw_` shortcuts and reports overflow.
- * - Always removes legacy DEV4–DEV7 shortcuts (`fw_enable`, `fw_pause`, `fw_restore_prev`, `fw_restore_all`).
+ * - Always removes legacy DEV4–DEV8 shortcuts (`fw_enable`, `fw_pause`, `fw_restore_prev`,
+ *   `fw_restore_all`, `fw_firewall`, and single `fw_profile_<id>`).
  */
 object FirewallShortcuts {
+
+    private const val MAX_SHORT_LABEL_LEN = 36
+    private const val MAX_LONG_LABEL_LEN = 64
 
     fun isAvailable(context: Context): Boolean =
         context.getSystemService(ShortcutManager::class.java) != null
@@ -58,14 +63,12 @@ object FirewallShortcuts {
         )
         val candidates = mutableListOf<ShortcutInfo>()
 
-        // Type 1: Firewall shortcut (explicit START phase).
+        // Type 1: Firewall explicit ON / OFF pair.
         if (config.allowFirewallShortcut) {
-            val shortLabel = app.getString(R.string.fw_shortcut_firewall_short).take(24)
-            val longLabel = app.getString(R.string.fw_shortcut_firewall_long).take(60)
             candidates.add(
-                ShortcutInfo.Builder(app, FirewallRoutinePolicy.SHORTCUT_FIREWALL)
-                    .setShortLabel(shortLabel)
-                    .setLongLabel(longLabel)
+                ShortcutInfo.Builder(app, FirewallRoutinePolicy.SHORTCUT_FIREWALL_ON)
+                    .setShortLabel(app.getString(R.string.fw_shortcut_firewall_on_short).take(MAX_SHORT_LABEL_LEN))
+                    .setLongLabel(app.getString(R.string.fw_shortcut_firewall_on_long).take(MAX_LONG_LABEL_LEN))
                     .setIcon(Icon.createWithResource(app, R.drawable.ic_firewall))
                     .setIntent(
                         buildRoutineIntent(
@@ -76,22 +79,48 @@ object FirewallShortcuts {
                     )
                     .build(),
             )
+            candidates.add(
+                ShortcutInfo.Builder(app, FirewallRoutinePolicy.SHORTCUT_FIREWALL_OFF)
+                    .setShortLabel(app.getString(R.string.fw_shortcut_firewall_off_short).take(MAX_SHORT_LABEL_LEN))
+                    .setLongLabel(app.getString(R.string.fw_shortcut_firewall_off_long).take(MAX_LONG_LABEL_LEN))
+                    .setIcon(Icon.createWithResource(app, R.drawable.ic_firewall))
+                    .setIntent(
+                        buildRoutineIntent(
+                            app, launchComponent,
+                            RoutineActionType.FIREWALL, RoutineEventPhase.STOP,
+                            config.shortcutToken, null,
+                        ),
+                    )
+                    .build(),
+            )
         }
 
-        // Type 2: One shortcut per user-created profile (stable ID independent of name).
+        // Type 2: Explicit ON / OFF pair per user-created profile (stable ID independent of name).
         for (profile in store.profiles) {
             if (profile.id in config.disabledProfileIds) continue
-            val shortLabel = app.getString(R.string.fw_shortcut_profile_short, profile.name).take(24)
-            val longLabel = app.getString(R.string.fw_shortcut_profile_long, profile.name).take(60)
             candidates.add(
-                ShortcutInfo.Builder(app, FirewallRoutinePolicy.profileShortcutId(profile.id))
-                    .setShortLabel(shortLabel)
-                    .setLongLabel(longLabel)
+                ShortcutInfo.Builder(app, FirewallRoutinePolicy.profileOnShortcutId(profile.id))
+                    .setShortLabel(app.getString(R.string.fw_shortcut_profile_on_short, profile.name).take(MAX_SHORT_LABEL_LEN))
+                    .setLongLabel(app.getString(R.string.fw_shortcut_profile_on_long, profile.name).take(MAX_LONG_LABEL_LEN))
                     .setIcon(Icon.createWithResource(app, R.drawable.ic_fw_profile))
                     .setIntent(
                         buildRoutineIntent(
                             app, launchComponent,
                             RoutineActionType.PROFILE, RoutineEventPhase.START,
+                            config.shortcutToken, profile.id,
+                        ),
+                    )
+                    .build(),
+            )
+            candidates.add(
+                ShortcutInfo.Builder(app, FirewallRoutinePolicy.profileOffShortcutId(profile.id))
+                    .setShortLabel(app.getString(R.string.fw_shortcut_profile_off_short, profile.name).take(MAX_SHORT_LABEL_LEN))
+                    .setLongLabel(app.getString(R.string.fw_shortcut_profile_off_long, profile.name).take(MAX_LONG_LABEL_LEN))
+                    .setIcon(Icon.createWithResource(app, R.drawable.ic_fw_profile))
+                    .setIntent(
+                        buildRoutineIntent(
+                            app, launchComponent,
+                            RoutineActionType.PROFILE, RoutineEventPhase.STOP,
                             config.shortcutToken, profile.id,
                         ),
                     )
@@ -139,7 +168,13 @@ object FirewallShortcuts {
     fun removeProfileShortcut(context: Context, profileId: String) {
         val manager = context.getSystemService(ShortcutManager::class.java) ?: return
         runCatching {
-            manager.removeDynamicShortcuts(listOf(FirewallRoutinePolicy.profileShortcutId(profileId)))
+            manager.removeDynamicShortcuts(
+                listOf(
+                    FirewallRoutinePolicy.profileOnShortcutId(profileId),
+                    FirewallRoutinePolicy.profileOffShortcutId(profileId),
+                    FirewallRoutinePolicy.legacyProfileShortcutId(profileId),
+                ),
+            )
         }
     }
 
