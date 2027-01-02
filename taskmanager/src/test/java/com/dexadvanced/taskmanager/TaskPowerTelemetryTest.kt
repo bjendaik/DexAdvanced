@@ -74,6 +74,7 @@ class TaskPowerTelemetryTest {
             statusFull = false,
             observedMicroamps = false,
             timestampMs = 100L,
+            allowMilliampFallback = true,
         )
         assertTrue(snap.currentUnitAssumedMa)
         assertEquals(6.0, snap.signedPowerWatts!!, 0.01)

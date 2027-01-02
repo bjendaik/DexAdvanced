@@ -17,6 +17,14 @@
     <string name="tm_running_tasks_count">%1$d ứng dụng · %2$d tiến trình</string>
     <string name="tm_running_tasks_unavailable">Tác vụ đang chạy: —</string>
     <string name="tm_data_stale">Dữ liệu cũ</string>
+    <string name="tm_stage_connecting">Đang kết nối dịch vụ Trình quản lý tác vụ…</string>
+    <string name="tm_stage_loading">Đang tải danh sách tiến trình…</string>
+    <string name="tm_stage_error">Lỗi đọc dữ liệu (%1$s).</string>
+    <string name="tm_action_retry">Thử lại</string>
+    <string name="tm_protect_metadata_unverified">Được bảo vệ: chưa xác minh được UID dùng chung hoặc thông tin gói.</string>
+    <string name="tm_power_loading">Đang đọc BatteryStats…</string>
+    <string name="tm_power_mode_delta">Khoảng đo: %1$s</string>
+    <string name="tm_power_error">Không đọc được BatteryStats (%1$s).</string>
 
     <string name="tm_metric_cpu">CPU</string>
     <string name="tm_metric_ram">RAM</string>
@@ -106,7 +114,7 @@
     <string name="tm_power_level">Mức pin</string>
     <string name="tm_power_apps_title">Tiêu thụ pin theo ứng dụng</string>
     <string name="tm_power_window">Khoảng: %1$s</string>
-    <string name="tm_power_estimate_disclaimer">Công suất mW từng ứng dụng là ước tính từ mức tiêu thụ tích lũy (mAh) của BatteryStats trong khoảng thống kê, không phải phép đo tức thời.</string>
+    <string name="tm_power_estimate_disclaimer">Công suất ứng dụng chỉ mang tính ước tính.</string>
     <string name="tm_power_stats_reset">Phát hiện reset BatteryStats hoặc khởi động lại; đang hiển thị khoảng thống kê mới.</string>
     <string name="tm_power_sort_mw">Công suất TB (mW)</string>
     <string name="tm_power_sort_mah">Tích lũy (mAh)</string>

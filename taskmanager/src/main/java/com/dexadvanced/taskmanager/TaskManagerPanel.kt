@@ -387,9 +387,16 @@ private fun StatusSummaryCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    val taskText = state.runningProcessCount?.let {
-                        stringResource(R.string.tm_running_tasks_count, state.runningAppCount, it)
-                    } ?: stringResource(R.string.tm_running_tasks_unavailable)
+                    val runningAppsCount = state.runningAppCount
+                    val taskText = when {
+                        state.loadStage == TaskLoadStage.CONNECTING -> stringResource(R.string.tm_stage_connecting)
+                        state.loadStage == TaskLoadStage.LOADING && !state.hasValidProcessSnapshot -> stringResource(R.string.tm_stage_loading)
+                        state.loadStage == TaskLoadStage.ERROR && !state.hasValidProcessSnapshot ->
+                            stringResource(R.string.tm_stage_error, state.loadError ?: "error")
+                        runningAppsCount != null && state.runningProcessCount != null ->
+                            stringResource(R.string.tm_running_tasks_count, runningAppsCount, state.runningProcessCount)
+                        else -> stringResource(R.string.tm_running_tasks_unavailable)
+                    }
                     val updateSuffix = if (state.isDataStale) {
                         " · ${stringResource(R.string.tm_data_stale)}"
                     } else if (state.lastUpdatedMs > 0L) {
@@ -1370,8 +1377,17 @@ private fun PowerTabContent(
             }
 
             if (!state.batteryStatsAvailable || powerApps.isEmpty()) {
+                val bsText = when {
+                    !state.shizukuReady -> stringResource(R.string.tm_empty_need_shizuku)
+                    state.loadStage == TaskLoadStage.CONNECTING -> stringResource(R.string.tm_stage_connecting)
+                    state.batteryStatsStage == TaskLoadStage.IDLE || state.batteryStatsStage == TaskLoadStage.LOADING ->
+                        stringResource(R.string.tm_power_loading)
+                    state.batteryStatsStage == TaskLoadStage.ERROR ->
+                        stringResource(R.string.tm_power_error, state.batteryStatsError ?: "error")
+                    else -> stringResource(R.string.tm_power_unavailable)
+                }
                 Text(
-                    text = stringResource(R.string.tm_power_unavailable),
+                    text = bsText,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 14.dp),
@@ -1397,8 +1413,17 @@ private fun PowerTabContent(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                val subText = when {
+                                    p?.estimateMode == PowerEstimateMode.DELTA_INTERVAL && p.deltaWindowMs != null ->
+                                        stringResource(R.string.tm_power_mode_delta, TaskFormat.duration(p.deltaWindowMs))
+                                    p?.foregroundMs != null ->
+                                        "${stringResource(R.string.tm_detail_foreground)}: ${TaskFormat.duration(p.foregroundMs)}"
+                                    p?.statsWindowMs != null ->
+                                        stringResource(R.string.tm_power_window, TaskFormat.duration(p.statsWindowMs))
+                                    else -> TaskFormat.DASH
+                                }
                                 Text(
-                                    text = "${stringResource(R.string.tm_detail_foreground)}: ${TaskFormat.duration(p?.foregroundMs)}",
+                                    text = subText,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,

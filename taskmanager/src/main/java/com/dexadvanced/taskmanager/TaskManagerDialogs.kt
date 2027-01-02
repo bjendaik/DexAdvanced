@@ -330,5 +330,6 @@ internal fun protectionReasonLabel(reason: ProtectionReason): String = when (rea
     ProtectionReason.MULTI_USER_UNVERIFIED -> stringResource(R.string.tm_protect_multi_user)
     ProtectionReason.NOT_INSTALLED_FOR_USER -> stringResource(R.string.tm_protect_multi_user)
     ProtectionReason.UID_MISMATCH -> stringResource(R.string.tm_protect_multi_user)
+    ProtectionReason.METADATA_UNVERIFIED -> stringResource(R.string.tm_protect_metadata_unverified)
     ProtectionReason.NONE -> ""
 }

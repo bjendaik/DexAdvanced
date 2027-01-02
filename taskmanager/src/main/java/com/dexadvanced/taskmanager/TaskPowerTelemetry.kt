@@ -4,8 +4,11 @@ import kotlin.math.abs
 
 /**
  * Pure battery power computation and 60-second live history ring buffer helpers.
- * Uses strict unit conversion (mV -> V, uA -> A, P = U * I) and preserves signed flow:
+ * Uses Android BatteryManager standard units (mV -> V, uA -> A, P = U * I) and preserves sign:
  * positive = charging, negative = discharging.
+ *
+ * Does NOT blindly multiply small current readings by 1000 unless a firmware-specific exception
+ * is explicitly opted in (prevents false 1000x spikes during low draw or bypass charging).
  */
 object TaskPowerTelemetry {
     const val HISTORY_WINDOW_MS = 60_000L
@@ -30,15 +33,17 @@ object TaskPowerTelemetry {
         observedMicroamps: Boolean,
         isPlugged: Boolean?,
         isChargingStatus: Boolean,
+        allowMilliampFallback: Boolean = false,
     ): Pair<Long?, Boolean> {
         if (rawCurrent == null) return null to false
         if (rawCurrent == 0L) return 0L to false
         if (observedMicroamps || isMicroampMagnitude(rawCurrent)) {
             return rawCurrent to false
         }
-        // Small non-zero values on some Samsung kernels are reported in mA instead of uA.
+        // Standard Android BatteryManager contract specifies microamperes (uA).
+        // Only apply a 1000x mA exception when explicitly confirmed for a specific legacy kernel.
         val plausibleMa = abs(rawCurrent) in 1L..MAX_ASSUMED_CURRENT_MA
-        return if (plausibleMa && (isPlugged != null || isChargingStatus)) {
+        return if (allowMilliampFallback && plausibleMa && (isPlugged != null || isChargingStatus)) {
             (rawCurrent * 1_000L) to true
         } else {
             rawCurrent to false
@@ -56,6 +61,7 @@ object TaskPowerTelemetry {
         statusFull: Boolean,
         observedMicroamps: Boolean,
         timestampMs: Long,
+        allowMilliampFallback: Boolean = false,
     ): DeviceBatterySnapshot {
         val voltageMv = normalizeVoltageMv(rawVoltage)
         val (currentUa, assumedMa) = normalizeCurrentUa(
@@ -63,6 +69,7 @@ object TaskPowerTelemetry {
             observedMicroamps = observedMicroamps,
             isPlugged = plugged,
             isChargingStatus = statusCharging,
+            allowMilliampFallback = allowMilliampFallback,
         )
         val tempC = temperatureTenthsC?.let { it / 10.0 }?.takeIf { it in -40.0..120.0 }
         val safePercent = percent?.takeIf { it in 0..100 }

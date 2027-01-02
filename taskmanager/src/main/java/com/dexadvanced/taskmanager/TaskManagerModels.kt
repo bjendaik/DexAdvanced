@@ -20,6 +20,16 @@ enum class PowerSortField {
     ENERGY_MAH,
 }
 
+enum class TaskLoadStage {
+    IDLE,
+    CONNECTING,
+    LOADING,
+    READY,
+    STALE,
+    ERROR,
+    UNSUPPORTED,
+}
+
 enum class CpuSource {
     NONE,
     PROC_STAT_DELTA,
@@ -45,6 +55,12 @@ enum class PowerFlowState {
     UNKNOWN,
 }
 
+enum class PowerEstimateMode {
+    NONE,
+    CUMULATIVE_AVG,
+    DELTA_INTERVAL,
+}
+
 enum class UserProfileBadge {
     PRIMARY,
     SECURE_FOLDER,
@@ -65,6 +81,7 @@ enum class ProtectionReason {
     MULTI_USER_UNVERIFIED,
     NOT_INSTALLED_FOR_USER,
     UID_MISMATCH,
+    METADATA_UNVERIFIED,
 }
 
 enum class ForceStopStatus {
@@ -191,6 +208,7 @@ data class RawProcessEntry(
     val rssKb: Long?,
     val vszKb: Long?,
     val state: String,
+    val startTimeTicks: Long? = null,
 )
 
 data class AppPowerStats(
@@ -206,6 +224,8 @@ data class AppPowerStats(
     val wifiRxBytes: Long?,
     val wifiTxBytes: Long?,
     val statsWindowMs: Long?,
+    val estimateMode: PowerEstimateMode = PowerEstimateMode.CUMULATIVE_AVG,
+    val deltaWindowMs: Long? = null,
 ) {
     val totalNetworkBytes: Long?
         get() {
@@ -216,10 +236,12 @@ data class AppPowerStats(
 
 data class BatteryStatsSnapshot(
     val available: Boolean = false,
+    val formatLabel: String = "none",
     val windowMs: Long? = null,
     val startClockTimeMs: Long? = null,
     val bootId: String = "",
     val resetDetected: Boolean = false,
+    val truncated: Boolean = false,
     val nominalVoltageV: Double = DEFAULT_NOMINAL_VOLTAGE_V,
     val byUid: Map<Int, AppPowerStats> = emptyMap(),
     val error: String = "",
@@ -252,7 +274,7 @@ data class AppTaskEntry(
 ) {
     val stableKey: String get() = "$userId:$packageName"
     val isProtected: Boolean get() = protectionReason != ProtectionReason.NONE
-    val canForceStop: Boolean get() = !isProtected && processCount >= 0
+    val canForceStop: Boolean get() = !isProtected && processCount > 0
 }
 
 data class TelemetryCapabilities(
@@ -272,17 +294,49 @@ data class TelemetryCapabilities(
     val error: String = "",
 )
 
+data class StageDiagnostics(
+    val bindMs: Long = -1L,
+    val bindStatus: String = "idle",
+    val inventoryMs: Long = -1L,
+    val inventoryBytes: Int = 0,
+    val inventoryCount: Int = 0,
+    val inventoryError: String = "",
+    val fastMs: Long = -1L,
+    val fastBytes: Int = 0,
+    val fastError: String = "",
+    val psTruncated: Boolean = false,
+    val psRawLines: Int = 0,
+    val psParsedCount: Int = 0,
+    val pssMs: Long = -1L,
+    val pssBytes: Int = 0,
+    val pssCount: Int = 0,
+    val pssTruncated: Boolean = false,
+    val pssError: String = "",
+    val batteryStatsMs: Long = -1L,
+    val batteryStatsBytes: Int = 0,
+    val batteryStatsFormat: String = "none",
+    val batteryStatsTruncated: Boolean = false,
+    val batteryStatsError: String = "",
+)
+
 data class TaskManagerUiState(
     val shizukuReady: Boolean = false,
+    val loadStage: TaskLoadStage = TaskLoadStage.IDLE,
+    val loadError: String? = null,
+    val batteryStatsStage: TaskLoadStage = TaskLoadStage.IDLE,
+    val batteryStatsError: String? = null,
     val isRefreshing: Boolean = false,
     val isOperating: Boolean = false,
+    val hasValidProcessSnapshot: Boolean = false,
     val capabilities: TelemetryCapabilities = TelemetryCapabilities(),
+    val diagnostics: StageDiagnostics = StageDiagnostics(),
     val cpu: DeviceCpuSnapshot = DeviceCpuSnapshot(),
     val ram: DeviceRamSnapshot = DeviceRamSnapshot(),
     val battery: DeviceBatterySnapshot = DeviceBatterySnapshot(),
     val batteryStatsWindowMs: Long? = null,
     val batteryStatsAvailable: Boolean = false,
     val batteryStatsResetNotice: Boolean = false,
+    val batteryStatsEstimateMode: PowerEstimateMode = PowerEstimateMode.NONE,
     val runningProcessCount: Int? = null,
     val apps: List<AppTaskEntry> = emptyList(),
     val cpuHistory: List<TimeSeriesPoint> = emptyList(),
@@ -294,12 +348,13 @@ data class TaskManagerUiState(
     val multiSelectEnabled: Boolean = false,
     val selectedKeys: Set<String> = emptySet(),
     val lastUpdatedMs: Long = 0L,
+    val lastProcessUpdateMs: Long = 0L,
     val lastMeminfoDumpMs: Long = 0L,
     val lastBatteryStatsMs: Long = 0L,
     val isDataStale: Boolean = false,
     val statusMessage: String? = null,
 ) {
-    val runningAppCount: Int get() = apps.count { it.processCount > 0 }
+    val runningAppCount: Int? get() = if (hasValidProcessSnapshot) apps.count { it.processCount > 0 } else null
     val protectedAppCount: Int get() = apps.count { it.isProtected }
 }
 

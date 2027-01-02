@@ -17,6 +17,16 @@
     <string name="tm_running_tasks_count">%1$d apps · %2$d processes</string>
     <string name="tm_running_tasks_unavailable">Running tasks: —</string>
     <string name="tm_data_stale">Stale</string>
+    <string name="tm_stage_connecting">Connecting Task Manager service…</string>
+    <string name="tm_stage_loading">Loading process list…</string>
+    <string name="tm_stage_error">Failed to read telemetry (%1$s).</string>
+    <string name="tm_action_retry">Retry</string>
+    <string name="tm_protect_metadata_unverified">Protected: unable to verify shared UID or package metadata.</string>
+    <string name="tm_power_loading">Reading BatteryStats…</string>
+    <string name="tm_power_mode_delta">Interval: %1$s</string>
+    <string name="tm_power_error">Unable to read BatteryStats (%1$s).</string>
+
+    <string name="tm_power_estimate_disclaimer">App power values are estimates only.</string>
 
     <string name="tm_metric_cpu">CPU</string>
     <string name="tm_metric_ram">RAM</string>
@@ -106,7 +116,6 @@
     <string name="tm_power_level">Battery</string>
     <string name="tm_power_apps_title">Per-app battery usage</string>
     <string name="tm_power_window">Window: %1$s</string>
-    <string name="tm_power_estimate_disclaimer">Per-app mW values are estimated from BatteryStats cumulative mAh over the active window, not instantaneous hardware power readings.</string>
     <string name="tm_power_stats_reset">BatteryStats reset or reboot detected; showing the new window.</string>
     <string name="tm_power_sort_mw">Avg power (mW)</string>
     <string name="tm_power_sort_mah">Cumulative (mAh)</string>

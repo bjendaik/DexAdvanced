@@ -14,23 +14,21 @@ import android.os.Process
 import android.provider.Settings
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedReader
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.InputStreamReader
-import java.nio.charset.StandardCharsets
 import java.util.concurrent.TimeUnit
 import kotlin.system.exitProcess
 
 /**
- * Dedicated Shizuku ADB shell (UID 2000) UserService for Task Manager.
+ * Dedicated Shizuku ADB shell (UID 2000) UserService v2 for Task Manager.
  *
- * Security & safety invariants:
- * - Verifies Process.myUid() == 2000 and caller UID matches owner app UID on every IPC.
- * - Uses only fixed, explicit ProcessBuilder argv commands (never `sh -c`, never arbitrary commands).
- * - Never runs killall, pkill, kill <pid>, pm clear, pm disable, or pm uninstall.
- * - Enforces full critical-app, self, Shizuku, launcher, Samsung DeX, persistent, shared-UID,
- *   and multi-user verification checks INSIDE forceStopPackage before invoking `am force-stop --user`.
+ * Key DEV2 invariants:
+ * - All shell calls go through BoundedShellRunner (true start-time deadline, bounded buffer, truncation flag).
+ * - Heavy dumpsys outputs (meminfo, batterystats) are parsed INSIDE UserService; only compact JSON summaries
+ *   cross Binder to eliminate TransactionTooLargeException.
+ * - Independent stage methods prevent a stalled or unsupported dumpsys source from blocking CPU or task list.
+ * - Strict protection and post-stop verification inside UID 2000: never assumes safe if metadata queries fail
+ *   or if verification `ps` returns an empty/unparseable result.
  */
 class TaskManagerUserService @JvmOverloads constructor(
     private val context: Context? = null,
@@ -42,6 +40,7 @@ class TaskManagerUserService @JvmOverloads constructor(
     private var prevTotalStat: ProcStatTicks? = null
     private var prevTotalStatTimeMs: Long = 0L
     private var prevPidStats: Map<Int, ProcessStatSample> = emptyMap()
+    private var prevBatteryStats: BatteryStatsSnapshot? = null
     private var cachedInstalledApps: List<InstalledAppDescriptor> = emptyList()
     private var cachedUsers: List<AndroidUserInfo> = emptyList()
     private var cachedLaunchers: Set<String> = emptySet()
@@ -74,27 +73,20 @@ class TaskManagerUserService @JvmOverloads constructor(
         return runCatching { base.createPackageContext("com.android.shell", 0) }.getOrDefault(base)
     }
 
+    /** Lightweight capability probe — never runs heavy dumpsys commands. */
     override fun probeCapabilities(): String = withShellIdentity {
+        val startNs = System.nanoTime()
         val procStatReadable = readProcFile("/proc/stat")?.let { TaskManagerParsers.parseProcStatTotal(it) != null } ?: false
         val procMeminfoReadable = readProcFile("/proc/meminfo")?.let { TaskManagerParsers.parseProcMeminfo(it) != null } ?: false
         val selfPidStatReadable = readProcFile("/proc/${Process.myPid()}/stat")
             ?.let { TaskManagerParsers.parseProcPidStat(Process.myPid(), it) != null } ?: false
-        val cpuinfoRes = runShell(4, 256 * 1024, "/system/bin/dumpsys", "cpuinfo")
-        val dumpsysCpuinfoReadable = cpuinfoRes.exitCode == 0 && cpuinfoRes.output.contains("TOTAL", ignoreCase = true)
-        val psRes = runShell(4, 512 * 1024, "/system/bin/ps", "-A", "-o", "PID,PPID,UID,RSS,VSZ,S,ARGS")
-        val psReadable = psRes.exitCode == 0 && TaskManagerParsers.parsePsOutput(psRes.output).isNotEmpty()
-        val memRes = runShell(5, 512 * 1024, "/system/bin/dumpsys", "meminfo")
-        val dumpsysMeminfoReadable = memRes.exitCode == 0 &&
-            TaskManagerParsers.parseDumpsysMeminfoPss(memRes.output).let {
-                it.pssBytesByPid.isNotEmpty() || it.pssBytesByProcessName.isNotEmpty()
-            }
-        val bsRes = runShell(6, 512 * 1024, "/system/bin/dumpsys", "batterystats", "--checkin")
-        val dumpsysBatteryStatsReadable = bsRes.exitCode == 0 && bsRes.output.contains(",bt,")
         val users = readUsers()
         val coreCount = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+        val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNs).coerceAtLeast(0L)
 
         JSONObject().apply {
             put("ok", true)
+            put("elapsedMs", elapsedMs)
             put("shellUid", Process.myUid())
             put("androidSdk", Build.VERSION.SDK_INT)
             put("oneUiPlatform", readSemPlatformInt())
@@ -103,25 +95,23 @@ class TaskManagerUserService @JvmOverloads constructor(
             put("procStatReadable", procStatReadable)
             put("procMeminfoReadable", procMeminfoReadable)
             put("procPidStatReadable", selfPidStatReadable)
-            put("dumpsysCpuinfoReadable", dumpsysCpuinfoReadable)
-            put("dumpsysMeminfoReadable", dumpsysMeminfoReadable)
-            put("dumpsysBatteryStatsReadable", dumpsysBatteryStatsReadable)
-            put("psReadable", psReadable)
             put("userCount", users.size.coerceAtLeast(1))
+            put("supportsUserFlag", detectUserFlagSupport())
         }.toString()
     }
 
-    override fun readTelemetry(includeMeminfoDump: Boolean, includeBatteryStats: Boolean): String = withShellIdentity {
+    /** Paginated installed apps + user profiles + active launchers (kept well under Binder limit). */
+    override fun readInstalledApps(offset: Int, limit: Int): String = withShellIdentity {
+        val startNs = System.nanoTime()
         val nowMs = System.currentTimeMillis()
-        val coreCount = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
-        val bootId = readBootId()
+        val safeOffset = offset.coerceAtLeast(0)
+        val safeLimit = limit.coerceIn(20, 200)
 
-        // 1. Refresh installed apps/users/launchers periodically (every 30s or on first call).
         val (apps, users, launchers) = synchronized(stateLock) {
-            if (cachedInstalledApps.isEmpty() || nowMs - lastInventoryTimeMs > 30_000L) {
+            if (safeOffset == 0 && (cachedInstalledApps.isEmpty() || nowMs - lastInventoryTimeMs > 60_000L)) {
                 val freshUsers = readUsers()
                 val freshLaunchers = queryDefaultLaunchers()
-                val freshApps = readInstalledApps(freshUsers)
+                val freshApps = readInstalledAppsInternal(freshUsers)
                 cachedUsers = freshUsers
                 cachedLaunchers = freshLaunchers
                 cachedInstalledApps = freshApps
@@ -130,7 +120,49 @@ class TaskManagerUserService @JvmOverloads constructor(
             Triple(cachedInstalledApps, cachedUsers, cachedLaunchers)
         }
 
-        // 2. Device CPU: primary /proc/stat delta, fallback dumpsys cpuinfo.
+        val slice = if (safeOffset >= apps.size) emptyList() else apps.subList(safeOffset, minOf(safeOffset + safeLimit, apps.size))
+        val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNs).coerceAtLeast(0L)
+
+        JSONObject().apply {
+            put("ok", true)
+            put("elapsedMs", elapsedMs)
+            put("total", apps.size)
+            put("offset", safeOffset)
+            put("hasMore", safeOffset + slice.size < apps.size)
+            put("supportsUserFlag", detectUserFlagSupport())
+            put("verifiedUsers", JSONArray().apply {
+                users.map { it.userId }.ifEmpty { listOf(0) }.forEach { put(it) }
+            })
+            put("launchers", JSONArray().apply { launchers.forEach { put(it) } })
+            put("apps", JSONArray().apply {
+                for (a in slice) {
+                    put(
+                        JSONObject()
+                            .put("packageName", a.packageName)
+                            .put("label", a.label)
+                            .put("uid", a.uid)
+                            .put("userId", a.userId)
+                            .put("userBadge", a.userBadge.name)
+                            .put("userLabel", a.userLabel)
+                            .put("isSystemApp", a.isSystemApp)
+                            .put("isPersistent", a.isPersistent)
+                            .put("sharedUidPackages", JSONArray().apply { a.sharedUidPackages.forEach { put(it) } }),
+                    )
+                }
+            })
+        }.toString()
+    }
+
+    /**
+     * Fast stage: device CPU + RAM + optional `ps -A` process snapshot (only runs `ps` when requested!).
+     */
+    override fun readCpuAndProcesses(includeProcesses: Boolean): String = withShellIdentity {
+        val startNs = System.nanoTime()
+        val nowMs = System.currentTimeMillis()
+        val coreCount = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+        val bootId = readBootId()
+
+        // 1. Device CPU via /proc/stat delta.
         val procStatRaw = readProcFile("/proc/stat")
         val currentTotalStat = procStatRaw?.let { TaskManagerParsers.parseProcStatTotal(it) }
         var cpuUsagePercent: Double? = null
@@ -157,21 +189,42 @@ class TaskManagerUserService @JvmOverloads constructor(
             }
         }
 
-        // 3. Process inventory via toybox ps -A.
-        val psRes = runShell(4, 512 * 1024, "/system/bin/ps", "-A", "-o", "PID,PPID,UID,RSS,VSZ,S,ARGS")
-        val processes = if (psRes.exitCode == 0) TaskManagerParsers.parsePsOutput(psRes.output) else emptyList()
+        // 2. Run `ps -A` ONLY when includeProcesses is true.
+        var psOk = false
+        var psRawLines = 0
+        var psParsedCount = 0
+        var psTruncated = false
+        var psError = ""
+        val processes = ArrayList<RawProcessEntry>()
 
-        // 4. Per-process CPU: primary /proc/<pid>/stat delta when /proc/stat worked; fallback dumpsys cpuinfo.
+        if (includeProcesses) {
+            val psRes = runPsWithFallback()
+            psTruncated = psRes.truncated
+            if (psRes.exitCode == 0 || psRes.parsed.parsedCount > 0) {
+                psRawLines = psRes.parsed.rawLineCount
+                psParsedCount = psRes.parsed.parsedCount
+                psOk = psRes.parsed.parsedCount > 0
+                processes.addAll(psRes.parsed.processes)
+                if (!psOk) psError = "ps_empty_parsed"
+            } else {
+                psError = if (psRes.timedOut) "ps_timeout" else "ps_exit_${psRes.exitCode}"
+            }
+        }
+
+        // 3. Per-process CPU via /proc/<pid>/stat delta (with PID-reuse protection) when available.
         val cpuByPid = HashMap<Int, Double>()
+        val pidStartTimes = HashMap<Int, Long>()
         var perAppCpuSource = CpuSource.NONE
+        var dumpsysCpuReadable: Boolean? = null
 
-        if (cpuSource == CpuSource.PROC_STAT_DELTA && totalTickDelta > 0L && processes.isNotEmpty()) {
+        if (includeProcesses && cpuSource == CpuSource.PROC_STAT_DELTA && totalTickDelta > 0L && processes.isNotEmpty()) {
             val currentPidMap = HashMap<Int, ProcessStatSample>(processes.size)
             val prevMap = synchronized(stateLock) { prevPidStats }
             for (proc in processes) {
                 val line = readProcFile("/proc/${proc.pid}/stat") ?: continue
                 val sample = TaskManagerParsers.parseProcPidStat(proc.pid, line) ?: continue
                 currentPidMap[proc.pid] = sample
+                pidStartTimes[proc.pid] = sample.startTimeTicks
                 val pct = TaskManagerParsers.computeProcessCpuPercent(prevMap[proc.pid], sample, totalTickDelta)
                 if (pct != null) {
                     cpuByPid[proc.pid] = pct
@@ -185,64 +238,37 @@ class TaskManagerUserService @JvmOverloads constructor(
             }
         }
 
-        if (cpuUsagePercent == null || perAppCpuSource == CpuSource.NONE) {
-            val cpuinfoRes = runShell(4, 256 * 1024, "/system/bin/dumpsys", "cpuinfo")
-            if (cpuinfoRes.exitCode == 0) {
+        // 4. Fallback `dumpsys cpuinfo` (3s strict timeout) when /proc/stat delta isn't ready/readable.
+        if (cpuUsagePercent == null || (includeProcesses && perAppCpuSource == CpuSource.NONE)) {
+            val cpuinfoRes = BoundedShellRunner.run(3_000L, 192 * 1024, "/system/bin/dumpsys", "cpuinfo")
+            if (cpuinfoRes.exitCode == 0 && !cpuinfoRes.timedOut) {
                 val parsed = TaskManagerParsers.parseDumpsysCpuinfo(cpuinfoRes.output, coreCount)
+                dumpsysCpuReadable = parsed.totalPercent != null || parsed.perPidPercent.isNotEmpty()
                 if (cpuUsagePercent == null && parsed.totalPercent != null) {
                     cpuUsagePercent = parsed.totalPercent
                     cpuSource = CpuSource.DUMPSYS_CPUINFO
                     cpuWindowMs = parsed.windowMs
                 }
-                if (perAppCpuSource == CpuSource.NONE && parsed.perPidPercent.isNotEmpty()) {
+                if (includeProcesses && perAppCpuSource == CpuSource.NONE && parsed.perPidPercent.isNotEmpty()) {
                     cpuByPid.putAll(parsed.perPidPercent)
                     perAppCpuSource = CpuSource.DUMPSYS_CPUINFO
                 }
+            } else {
+                dumpsysCpuReadable = false
             }
         }
 
         // 5. Device RAM via /proc/meminfo.
         val ramSnapshot = readProcFile("/proc/meminfo")?.let { TaskManagerParsers.parseProcMeminfo(it, nowMs) }
-
-        // 6. Optional throttled dumpsys meminfo (PSS).
-        val pssJson = if (includeMeminfoDump) {
-            val memRes = runShell(5, 768 * 1024, "/system/bin/dumpsys", "meminfo")
-            if (memRes.exitCode == 0) {
-                val parsed = TaskManagerParsers.parseDumpsysMeminfoPss(memRes.output)
-                JSONObject().apply {
-                    put("ok", parsed.pssBytesByPid.isNotEmpty() || parsed.pssBytesByProcessName.isNotEmpty())
-                    put("byPid", JSONObject().apply {
-                        parsed.pssBytesByPid.forEach { (pid, bytes) -> put(pid.toString(), bytes) }
-                    })
-                    put("byName", JSONObject().apply {
-                        parsed.pssBytesByProcessName.forEach { (name, bytes) -> put(name, bytes) }
-                    })
-                }
-            } else {
-                JSONObject().put("ok", false).put("error", "exit_${memRes.exitCode}")
-            }
-        } else {
-            null
-        }
-
-        // 7. Optional throttled dumpsys batterystats --checkin.
-        val batteryStatsRaw = if (includeBatteryStats) {
-            val bsRes = runShell(6, 1024 * 1024, "/system/bin/dumpsys", "batterystats", "--checkin")
-            if (bsRes.exitCode == 0) bsRes.output else ""
-        } else {
-            null
-        }
-
-        val supportsUserFlag = detectUserFlagSupport()
-        val verifiedUsers = users.map { it.userId }.toSet().ifEmpty { setOf(0) }
+        val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNs).coerceAtLeast(0L)
 
         JSONObject().apply {
             put("ok", true)
+            put("elapsedMs", elapsedMs)
             put("timestampMs", nowMs)
-            put("shellUid", Process.myUid())
             put("bootId", bootId)
             put("coreCount", coreCount)
-            put("supportsUserFlag", supportsUserFlag)
+            if (dumpsysCpuReadable != null) put("dumpsysCpuinfoReadable", dumpsysCpuReadable)
             put("cpu", JSONObject().apply {
                 put("usagePercent", cpuUsagePercent ?: JSONObject.NULL)
                 put("source", cpuSource.name)
@@ -257,44 +283,179 @@ class TaskManagerUserService @JvmOverloads constructor(
                     .put("usagePercent", it.usagePercent ?: JSONObject.NULL)
                     .put("source", it.source.name)
             } ?: JSONObject.NULL)
-            put("runningProcessCount", if (psRes.exitCode == 0) processes.size else JSONObject.NULL)
-            put("processes", JSONArray().apply {
-                for (p in processes) {
+            put("includeProcesses", includeProcesses)
+            if (includeProcesses) {
+                put("psOk", psOk)
+                put("psRawLines", psRawLines)
+                put("psParsedCount", psParsedCount)
+                put("psTruncated", psTruncated)
+                put("psError", psError)
+                put("runningProcessCount", if (psOk) processes.size else JSONObject.NULL)
+                put("processes", JSONArray().apply {
+                    // Cap returned rows safely well below Binder limit.
+                    for (p in processes.take(450)) {
+                        put(
+                            JSONObject()
+                                .put("pid", p.pid)
+                                .put("uid", p.uid)
+                                .put("userId", p.userId)
+                                .put("processName", p.processName)
+                                .put("packageName", p.packageName)
+                                .put("rssKb", p.rssKb ?: JSONObject.NULL)
+                                .put("state", p.state)
+                                .put("startTime", pidStartTimes[p.pid] ?: JSONObject.NULL)
+                                .put("cpu", cpuByPid[p.pid] ?: JSONObject.NULL),
+                        )
+                    }
+                })
+            }
+        }.toString()
+    }
+
+    /** Independent throttled PSS stage: parses `dumpsys meminfo` inside UserService. */
+    override fun readMeminfoPss(maxEntries: Int): String = withShellIdentity {
+        val startNs = System.nanoTime()
+        val limit = maxEntries.coerceIn(50, 300)
+        val memRes = BoundedShellRunner.run(4_500L, 768 * 1024, "/system/bin/dumpsys", "meminfo")
+        val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNs).coerceAtLeast(0L)
+        if (memRes.timedOut) {
+            return@withShellIdentity JSONObject()
+                .put("ok", false)
+                .put("error", "meminfo_timeout")
+                .put("truncated", memRes.truncated)
+                .put("elapsedMs", elapsedMs)
+                .toString()
+        }
+        if (memRes.exitCode != 0) {
+            return@withShellIdentity JSONObject()
+                .put("ok", false)
+                .put("error", "meminfo_exit_${memRes.exitCode}")
+                .put("truncated", memRes.truncated)
+                .put("elapsedMs", elapsedMs)
+                .toString()
+        }
+        val parsed = TaskManagerParsers.parseDumpsysMeminfoPss(memRes.output)
+        val topByPid = parsed.pssBytesByPid.entries.sortedByDescending { it.value }.take(limit)
+        val topByName = parsed.pssBytesByProcessName.entries.sortedByDescending { it.value }.take(limit)
+        val ok = topByPid.isNotEmpty() || topByName.isNotEmpty()
+
+        JSONObject().apply {
+            put("ok", ok)
+            put("elapsedMs", elapsedMs)
+            put("truncated", memRes.truncated || parsed.pssBytesByPid.size > limit)
+            put("error", if (ok) "" else "meminfo_unrecognized")
+            put("byPid", JSONObject().apply {
+                for ((pid, bytes) in topByPid) put(pid.toString(), bytes)
+            })
+            put("byName", JSONObject().apply {
+                for ((name, bytes) in topByName) put(name, bytes)
+            })
+        }.toString()
+    }
+
+    /**
+     * Independent BatteryStats stage: parses inside UserService (checkin primary + text fallback),
+     * computes near-real-time delta power when eligible, and sends ONLY compact aggregated UID JSON.
+     * NEVER sends raw `dumpsys batterystats` over Binder.
+     */
+    override fun readBatteryStatsSummary(maxEntries: Int): String = withShellIdentity {
+        val startNs = System.nanoTime()
+        val nowMs = System.currentTimeMillis()
+        val limit = maxEntries.coerceIn(20, 200)
+        val bootId = readBootId()
+
+        val prev = synchronized(stateLock) { prevBatteryStats }
+        // 1. Try compact `--checkin` format first.
+        val checkinRes = BoundedShellRunner.run(5_000L, 1_536 * 1024, "/system/bin/dumpsys", "batterystats", "--checkin")
+        var snapshot = if (!checkinRes.timedOut && checkinRes.exitCode == 0 && checkinRes.output.isNotBlank()) {
+            TaskManagerParsers.parseBatteryStatsCheckin(
+                raw = checkinRes.output,
+                bootId = bootId,
+                nominalVoltageV = BatteryStatsSnapshot.DEFAULT_NOMINAL_VOLTAGE_V,
+                previous = prev,
+                timestampMs = nowMs,
+                truncated = checkinRes.truncated,
+            )
+        } else {
+            BatteryStatsSnapshot(
+                available = false,
+                formatLabel = if (checkinRes.timedOut) "checkin_timeout" else "checkin_exit_${checkinRes.exitCode}",
+                bootId = bootId,
+                truncated = checkinRes.truncated,
+                error = if (checkinRes.timedOut) "checkin_timeout" else "checkin_exit_${checkinRes.exitCode}",
+                timestampMs = nowMs,
+            )
+        }
+
+        // 2. Fallback to human-readable `dumpsys batterystats` Estimated power use section if checkin gave no power data.
+        val hasPowerEntries = snapshot.byUid.values.any { it.consumedMah != null || it.avgPowerMw != null }
+        if (!snapshot.available || !hasPowerEntries) {
+            val textRes = BoundedShellRunner.run(5_000L, 1_024 * 1024, "/system/bin/dumpsys", "batterystats")
+            if (!textRes.timedOut && textRes.exitCode == 0 && textRes.output.isNotBlank()) {
+                val fallback = TaskManagerParsers.parseBatteryStatsTextFallback(
+                    raw = textRes.output,
+                    bootId = bootId,
+                    nominalVoltageV = BatteryStatsSnapshot.DEFAULT_NOMINAL_VOLTAGE_V,
+                    previous = prev,
+                    timestampMs = nowMs,
+                    truncated = textRes.truncated,
+                )
+                if (fallback.available && fallback.byUid.isNotEmpty()) {
+                    snapshot = fallback
+                }
+            }
+        }
+
+        if (snapshot.available) {
+            synchronized(stateLock) { prevBatteryStats = snapshot }
+        }
+
+        val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNs).coerceAtLeast(0L)
+        val sortedUids = snapshot.byUid.values
+            .sortedWith(
+                compareByDescending<AppPowerStats> { it.avgPowerMw ?: -1.0 }
+                    .thenByDescending { it.consumedMah ?: -1.0 }
+                    .thenByDescending { it.foregroundMs ?: -1L },
+            )
+            .take(limit)
+
+        val dominantMode = when {
+            sortedUids.any { it.estimateMode == PowerEstimateMode.DELTA_INTERVAL } -> PowerEstimateMode.DELTA_INTERVAL
+            sortedUids.any { it.estimateMode == PowerEstimateMode.CUMULATIVE_AVG } -> PowerEstimateMode.CUMULATIVE_AVG
+            else -> PowerEstimateMode.NONE
+        }
+
+        JSONObject().apply {
+            put("ok", snapshot.available)
+            put("elapsedMs", elapsedMs)
+            put("format", snapshot.formatLabel)
+            put("error", snapshot.error)
+            put("truncated", snapshot.truncated || snapshot.byUid.size > limit)
+            put("resetDetected", snapshot.resetDetected)
+            put("windowMs", snapshot.windowMs ?: JSONObject.NULL)
+            put("startClockTimeMs", snapshot.startClockTimeMs ?: JSONObject.NULL)
+            put("estimateMode", dominantMode.name)
+            put("entries", JSONArray().apply {
+                for (p in sortedUids) {
                     put(
                         JSONObject()
-                            .put("pid", p.pid)
-                            .put("ppid", p.ppid)
                             .put("uid", p.uid)
-                            .put("userId", p.userId)
-                            .put("processName", p.processName)
-                            .put("packageName", p.packageName)
-                            .put("rssKb", p.rssKb ?: JSONObject.NULL)
-                            .put("vszKb", p.vszKb ?: JSONObject.NULL)
-                            .put("state", p.state)
-                            .put("cpu", cpuByPid[p.pid] ?: JSONObject.NULL),
+                            .put("mah", p.consumedMah ?: JSONObject.NULL)
+                            .put("mw", p.avgPowerMw ?: JSONObject.NULL)
+                            .put("fgMs", p.foregroundMs ?: JSONObject.NULL)
+                            .put("bgMs", p.backgroundMs ?: JSONObject.NULL)
+                            .put("wlMs", p.wakeLockMs ?: JSONObject.NULL)
+                            .put("wlCnt", p.wakeLockCount ?: JSONObject.NULL)
+                            .put("mobRx", p.mobileRxBytes ?: JSONObject.NULL)
+                            .put("mobTx", p.mobileTxBytes ?: JSONObject.NULL)
+                            .put("wifiRx", p.wifiRxBytes ?: JSONObject.NULL)
+                            .put("wifiTx", p.wifiTxBytes ?: JSONObject.NULL)
+                            .put("winMs", p.statsWindowMs ?: JSONObject.NULL)
+                            .put("dWinMs", p.deltaWindowMs ?: JSONObject.NULL)
+                            .put("mode", p.estimateMode.name),
                     )
                 }
             })
-            put("apps", JSONArray().apply {
-                for (a in apps) {
-                    put(
-                        JSONObject()
-                            .put("packageName", a.packageName)
-                            .put("label", a.label)
-                            .put("uid", a.uid)
-                            .put("userId", a.userId)
-                            .put("userBadge", a.userBadge.name)
-                            .put("userLabel", a.userLabel)
-                            .put("isSystemApp", a.isSystemApp)
-                            .put("isPersistent", a.isPersistent)
-                            .put("sharedUidPackages", JSONArray().apply { a.sharedUidPackages.forEach { put(it) } }),
-                    )
-                }
-            })
-            put("verifiedUsers", JSONArray().apply { verifiedUsers.forEach { put(it) } })
-            put("launchers", JSONArray().apply { launchers.forEach { put(it) } })
-            if (pssJson != null) put("pss", pssJson)
-            if (batteryStatsRaw != null) put("batteryStatsCheckin", batteryStatsRaw)
         }.toString()
     }
 
@@ -303,14 +464,13 @@ class TaskManagerUserService @JvmOverloads constructor(
             return@withShellIdentity JSONObject().put("ok", false).put("error", "invalid_args").toString()
         }
         val pkg = packageName!!.trim()
-        val psRes = runShell(4, 512 * 1024, "/system/bin/ps", "-A", "-o", "PID,PPID,UID,RSS,VSZ,S,ARGS")
-        val matching = if (psRes.exitCode == 0) {
-            TaskManagerParsers.parsePsOutput(psRes.output).filter { it.packageName == pkg && it.userId == userId }
-        } else {
-            emptyList()
+        val psRes = runPsWithFallback()
+        if (psRes.exitCode != 0 || psRes.parsed.parsedCount == 0) {
+            return@withShellIdentity JSONObject().put("ok", false).put("error", "ps_unavailable").toString()
         }
+        val matching = psRes.parsed.processes.filter { it.packageName == pkg && it.userId == userId }
         JSONObject()
-            .put("ok", psRes.exitCode == 0)
+            .put("ok", true)
             .put("processCount", matching.size)
             .put("processNames", JSONArray().apply { matching.map { it.processName }.distinct().forEach { put(it) } })
             .toString()
@@ -331,7 +491,8 @@ class TaskManagerUserService @JvmOverloads constructor(
     /**
      * Re-validates package identity, UID, userId, launcher status, Samsung DeX protection,
      * persistent flags, and shared UID inside UID 2000 right before executing `am force-stop --user`.
-     * Then verifies post-stop process state.
+     * Refuses to proceed if protection metadata queries fail.
+     * Verifies post-stop state only against a valid non-empty `ps` output.
      */
     override fun forceStopPackage(packageName: String?, userId: Int, expectedUid: Int): String = withShellIdentity {
         val pkg = packageName?.trim().orEmpty()
@@ -348,25 +509,26 @@ class TaskManagerUserService @JvmOverloads constructor(
         val launchers = queryDefaultLaunchers()
 
         val pm = shellContext()?.packageManager
-        val userPkgUidsRes = runShell(4, 256 * 1024, "/system/bin/pm", "list", "packages", "-U", "--user", userId.toString())
-        val userPkgUids = if (userPkgUidsRes.exitCode == 0) {
-            TaskManagerParsers.parsePackagesWithUids(userPkgUidsRes.output)
-        } else {
-            emptyMap()
+        val userPkgUidsRes = BoundedShellRunner.run(4_000L, 384 * 1024, "/system/bin/pm", "list", "packages", "-U", "--user", userId.toString())
+        if (userPkgUidsRes.timedOut || userPkgUidsRes.exitCode != 0) {
+            // Never assume a package has no shared UID if querying package UIDs failed.
+            return@withShellIdentity stopReply(
+                pkg,
+                userId,
+                ForceStopStatus.PROTECTED_SKIPPED,
+                ProtectionReason.METADATA_UNVERIFIED,
+                userPkgUidsRes.exitCode,
+                -1,
+                "pm_list_failed",
+            )
         }
+        val userPkgUids = TaskManagerParsers.parsePackagesWithUids(userPkgUidsRes.output)
+        if (userPkgUids.isEmpty()) {
+            return@withShellIdentity stopReply(pkg, userId, ForceStopStatus.PROTECTED_SKIPPED, ProtectionReason.METADATA_UNVERIFIED, 0, -1, "pm_list_empty")
+        }
+
         val uidsForPkg = userPkgUids[pkg].orEmpty()
-        val actualUid = when {
-            uidsForPkg.size == 1 -> uidsForPkg.first()
-            userId == 0 && pm != null -> runCatching {
-                if (Build.VERSION.SDK_INT >= 33) {
-                    pm.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0)).uid
-                } else {
-                    @Suppress("DEPRECATION")
-                    pm.getApplicationInfo(pkg, 0).uid
-                }
-            }.getOrNull() ?: -1
-            else -> -1
-        }
+        val actualUid = if (uidsForPkg.size == 1) uidsForPkg.first() else -1
         if (actualUid < 0) {
             return@withShellIdentity stopReply(
                 pkg,
@@ -420,25 +582,46 @@ class TaskManagerUserService @JvmOverloads constructor(
         val command = TaskManagerSafetyPolicy.buildForceStopCommand(pkg, userId)
             ?: return@withShellIdentity stopReply(pkg, userId, ForceStopStatus.FAILED, ProtectionReason.NONE, -1, 0, "invalid_command")
 
-        val res = runShell(5, 64 * 1024, *command.toTypedArray())
+        val res = BoundedShellRunner.run(5_000L, 64 * 1024, *command.toTypedArray())
+        if (res.timedOut) {
+            return@withShellIdentity stopReply(pkg, userId, ForceStopStatus.UNVERIFIED, ProtectionReason.NONE, res.exitCode, -1, "force_stop_timeout")
+        }
         if (res.exitCode != 0) {
             return@withShellIdentity stopReply(pkg, userId, ForceStopStatus.FAILED, ProtectionReason.NONE, res.exitCode, -1, res.output.trim().take(160))
         }
 
-        // Brief settle before re-reading active processes to verify the stop succeeded.
+        // Brief settle before re-reading active processes against a VALID non-empty snapshot.
         runCatching { Thread.sleep(250L) }
-        val verifyPs = runShell(4, 512 * 1024, "/system/bin/ps", "-A", "-o", "PID,PPID,UID,RSS,VSZ,S,ARGS")
-        if (verifyPs.exitCode != 0) {
-            return@withShellIdentity stopReply(pkg, userId, ForceStopStatus.UNVERIFIED, ProtectionReason.NONE, 0, -1, "verify_ps_failed")
+        val verifyPs = runPsWithFallback()
+        if (verifyPs.timedOut || verifyPs.exitCode != 0 || verifyPs.parsed.parsedCount == 0) {
+            return@withShellIdentity stopReply(pkg, userId, ForceStopStatus.UNVERIFIED, ProtectionReason.NONE, 0, -1, "verify_ps_invalid")
         }
-        val remaining = TaskManagerParsers.parsePsOutput(verifyPs.output)
-            .count { it.packageName == pkg && it.userId == userId }
+        val remaining = verifyPs.parsed.processes.count { it.packageName == pkg && it.userId == userId }
         val status = if (remaining == 0) ForceStopStatus.SUCCESS_VERIFIED else ForceStopStatus.STILL_RUNNING
         stopReply(pkg, userId, status, ProtectionReason.NONE, 0, remaining, if (remaining == 0) "verified" else "remaining=$remaining")
     }
 
     override fun destroy() {
         exitProcess(0)
+    }
+
+    private data class PsCallResult(
+        val exitCode: Int,
+        val timedOut: Boolean,
+        val truncated: Boolean,
+        val parsed: TaskManagerParsers.PsParseResult,
+    )
+
+    private fun runPsWithFallback(): PsCallResult {
+        val primary = BoundedShellRunner.run(3_500L, 512 * 1024, "/system/bin/ps", "-A", "-o", "PID,PPID,UID,RSS,VSZ,S,ARGS")
+        val primaryParsed = if (primary.output.isNotBlank()) TaskManagerParsers.parsePsOutputDetailed(primary.output) else TaskManagerParsers.PsParseResult()
+        if (primaryParsed.parsedCount > 0) {
+            return PsCallResult(primary.exitCode, primary.timedOut, primary.truncated, primaryParsed)
+        }
+        // Fallback for Toybox variants where VSZ/ARGS flags differ.
+        val fallback = BoundedShellRunner.run(3_500L, 512 * 1024, "/system/bin/ps", "-A", "-o", "PID,PPID,UID,RSS,S,NAME")
+        val fbParsed = if (fallback.output.isNotBlank()) TaskManagerParsers.parsePsOutputDetailed(fallback.output) else TaskManagerParsers.PsParseResult()
+        return PsCallResult(fallback.exitCode, fallback.timedOut, fallback.truncated, fbParsed)
     }
 
     private fun stopReply(
@@ -460,8 +643,8 @@ class TaskManagerUserService @JvmOverloads constructor(
         .toString()
 
     private fun readUsers(): List<AndroidUserInfo> {
-        val res = runShell(4, 64 * 1024, "/system/bin/cmd", "package", "list", "users")
-        return if (res.exitCode == 0) {
+        val res = BoundedShellRunner.run(3_000L, 64 * 1024, "/system/bin/cmd", "package", "list", "users")
+        return if (!res.timedOut && res.exitCode == 0) {
             TaskManagerParsers.parseUsers(res.output).ifEmpty {
                 listOf(AndroidUserInfo(0, "Owner", "0", UserProfileBadge.PRIMARY))
             }
@@ -472,8 +655,9 @@ class TaskManagerUserService @JvmOverloads constructor(
 
     private fun detectUserFlagSupport(): Boolean {
         supportsUserFlagCache?.let { return it }
-        val res = runShell(3, 32 * 1024, "/system/bin/cmd", "activity", "help")
-        val supported = res.output.contains("force-stop", ignoreCase = true) &&
+        val res = BoundedShellRunner.run(2_500L, 48 * 1024, "/system/bin/cmd", "activity", "help")
+        val supported = !res.timedOut &&
+            res.output.contains("force-stop", ignoreCase = true) &&
             res.output.contains("--user", ignoreCase = true)
         supportsUserFlagCache = supported
         return supported
@@ -493,12 +677,11 @@ class TaskManagerUserService @JvmOverloads constructor(
         }.getOrDefault(emptySet())
     }
 
-    private fun readInstalledApps(users: List<AndroidUserInfo>): List<InstalledAppDescriptor> {
+    private fun readInstalledAppsInternal(users: List<AndroidUserInfo>): List<InstalledAppDescriptor> {
         val pm = shellContext()?.packageManager ?: return emptyList()
         val userById = users.associateBy { it.userId }
         val result = ArrayList<InstalledAppDescriptor>()
 
-        // User 0 packages with accurate labels and flags.
         val pkgInfos = runCatching {
             if (Build.VERSION.SDK_INT >= 33) {
                 pm.getInstalledPackages(PackageManager.PackageInfoFlags.of(0L))
@@ -549,17 +732,15 @@ class TaskManagerUserService @JvmOverloads constructor(
             }
         }
 
-        // Secondary profiles (Work / Secure Folder / Dual Messenger) via pm list packages -U --user.
+        // Secondary profiles (Work / Secure Folder / Dual Messenger).
         for (user in users) {
             if (user.userId == 0) continue
-            val res = runShell(4, 256 * 1024, "/system/bin/pm", "list", "packages", "-U", "--user", user.userId.toString())
-            if (res.exitCode != 0) continue
+            val res = BoundedShellRunner.run(3_500L, 384 * 1024, "/system/bin/pm", "list", "packages", "-U", "--user", user.userId.toString())
+            if (res.timedOut || res.exitCode != 0) continue
             val pkgUids = TaskManagerParsers.parsePackagesWithUids(res.output)
             val uidOwners = HashMap<Int, MutableList<String>>()
             for ((pkg, uids) in pkgUids) {
-                for (uid in uids) {
-                    uidOwners.getOrPut(uid) { mutableListOf() }.add(pkg)
-                }
+                for (uid in uids) uidOwners.getOrPut(uid) { mutableListOf() }.add(pkg)
             }
             for ((pkg, uids) in pkgUids) {
                 if (!TaskManagerSafetyPolicy.isValidPackageName(pkg)) continue
@@ -600,40 +781,6 @@ class TaskManagerUserService @JvmOverloads constructor(
     private fun readSemPlatformInt(): Int = runCatching {
         Build.VERSION::class.java.getField("SEM_PLATFORM_INT").getInt(null)
     }.getOrDefault(0)
-
-    private data class ShellResult(val exitCode: Int, val output: String)
-
-    private fun runShell(timeoutSeconds: Long, maxChars: Int, vararg command: String): ShellResult {
-        var process: java.lang.Process? = null
-        return try {
-            process = ProcessBuilder(*command)
-                .redirectErrorStream(true)
-                .start()
-            val reader = BufferedReader(InputStreamReader(process.inputStream, StandardCharsets.UTF_8))
-            val builder = StringBuilder()
-            val buf = CharArray(2048)
-            while (true) {
-                val read = reader.read(buf)
-                if (read <= 0) break
-                if (builder.length < maxChars) {
-                    builder.append(buf, 0, minOf(read, maxChars - builder.length))
-                }
-            }
-            val finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS)
-            if (!finished) {
-                process.destroyForcibly()
-                ShellResult(-2, "timeout")
-            } else {
-                ShellResult(process.exitValue(), builder.toString())
-            }
-        } catch (t: Throwable) {
-            ShellResult(-1, "${t.javaClass.simpleName}: ${t.message.orEmpty()}")
-        } finally {
-            runCatching { process?.inputStream?.close() }
-            runCatching { process?.outputStream?.close() }
-            runCatching { process?.errorStream?.close() }
-        }
-    }
 
     private fun drawableToBitmap(drawable: Drawable, sizePx: Int): Bitmap {
         if (drawable is BitmapDrawable && drawable.bitmap != null &&

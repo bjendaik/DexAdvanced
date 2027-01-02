@@ -8,8 +8,8 @@ import kotlin.math.abs
  * - /proc/meminfo
  * - dumpsys cpuinfo (normalized to 0–100% total device CPU)
  * - dumpsys meminfo (Total PSS by process)
- * - ps -A (RSS fallback & active PID inventory)
- * - dumpsys batterystats --checkin (pwi mAh, fg/bg times, wake locks, network bytes)
+ * - ps -A (Toybox-flexible PID/UID/RSS/ARGS parsing)
+ * - dumpsys batterystats --checkin + non-checkin fallback parser + near-real-time delta power
  * - cmd package list users & pm list packages -U
  */
 object TaskManagerParsers {
@@ -23,6 +23,20 @@ object TaskManagerParsers {
     private val userLineRegex = Regex("UserInfo\\{(\\d+):([^:}]+):([0-9a-fA-F]+)\\}")
     private val pkgUidLineRegex = Regex("^package:([a-zA-Z0-9._-]+)\\s+uid:([0-9,]+)")
     private val cpuWindowHeaderRegex = Regex("CPU usage from\\s+(\\d+)ms\\s+to\\s+(\\d+)ms", RegexOption.IGNORE_CASE)
+
+    // Non-checkin `dumpsys batterystats` fallback regexes (Android 12–17 / One UI).
+    private val estPowerUidLineRegex = Regex("^\\s*Uid\\s+([a-zA-Z0-9_]+):\\s*(\\d+(?:\\.\\d+)?)", RegexOption.IGNORE_CASE)
+    private val estPowerDurationRegex = Regex("^\\s*Time on battery:\\s*(.+)$", RegexOption.IGNORE_CASE)
+    private val androidUserUidRegex = Regex("^u(\\d+)(a|s|i)(\\d+)$", RegexOption.IGNORE_CASE)
+    private val durationPartRegex = Regex("(\\d+)\\s*(d|h|m|s|ms)")
+
+    const val MIN_DELTA_WINDOW_MS = 15_000L
+
+    data class PsParseResult(
+        val processes: List<RawProcessEntry> = emptyList(),
+        val rawLineCount: Int = 0,
+        val parsedCount: Int = 0,
+    )
 
     fun parseProcStatTotal(raw: String): ProcStatTicks? {
         val firstLine = raw.lineSequence().firstOrNull { it.startsWith("cpu ") } ?: return null
@@ -51,7 +65,6 @@ object TaskManagerParsers {
     /**
      * Parses a single `/proc/<pid>/stat` line.
      * Uses `lastIndexOf(')')` so process names containing spaces or parentheses cannot shift columns.
-     * Field indices after `) `: state=0, ..., utime=11, stime=12, ..., starttime=19.
      */
     fun parseProcPidStat(pid: Int, rawLine: String): ProcessStatSample? {
         val closeParen = rawLine.lastIndexOf(')')
@@ -124,13 +137,6 @@ object TaskManagerParsers {
         val perProcessNamePercent: Map<String, Double> = emptyMap(),
     )
 
-    /**
-     * Parses `dumpsys cpuinfo`.
-     * Note: Android's `dumpsys cpuinfo` reports per-process percentages relative to 1 core
-     * (can exceed 100% on multi-core devices) OR normalized depending on firmware.
-     * We normalize each row consistently by dividing by `coreCount.coerceAtLeast(1)` whenever
-     * the total or sum uses multi-core scale.
-     */
     fun parseDumpsysCpuinfo(raw: String, coreCount: Int): DumpsysCpuResult {
         if (raw.isBlank()) return DumpsysCpuResult()
         val cores = coreCount.coerceAtLeast(1)
@@ -179,10 +185,6 @@ object TaskManagerParsers {
         )
     }
 
-    /**
-     * Parses `dumpsys meminfo` section `Total PSS by process:` without double-counting shared memory.
-     * Returns map of PID -> PSS bytes (and fallback processName -> PSS bytes when PID is absent).
-     */
     data class DumpsysMeminfoResult(
         val pssBytesByPid: Map<Int, Long> = emptyMap(),
         val pssBytesByProcessName: Map<String, Long> = emptyMap(),
@@ -224,45 +226,78 @@ object TaskManagerParsers {
     }
 
     /**
-     * Parses toybox `ps -A -o PID,PPID,UID,RSS,VSZ,S,ARGS` output.
+     * Parses Toybox `ps -A -o PID,PPID,UID,RSS,VSZ,S,ARGS` (and 6-column `PID,PPID,UID,RSS,S,NAME` fallback).
+     * Also accepts Android username strings like `u0_a200` / `u150_a200` in the UID column safely.
      */
-    fun parsePsOutput(raw: String): List<RawProcessEntry> {
-        if (raw.isBlank()) return emptyList()
+    fun parsePsOutputDetailed(raw: String): PsParseResult {
+        if (raw.isBlank()) return PsParseResult()
         val result = ArrayList<RawProcessEntry>()
+        var rawLines = 0
         for (line in raw.lineSequence()) {
             val trimmed = line.trim()
             if (trimmed.isEmpty()) continue
+            rawLines++
+            if (trimmed.startsWith("PID", ignoreCase = true)) continue
             val parts = trimmed.split(wsRegex, limit = 7)
-            if (parts.size < 7) continue
-            val pid = parts[0].toIntOrNull() ?: continue
-            val ppid = parts[1].toIntOrNull() ?: continue
-            val uid = parts[2].toIntOrNull() ?: continue
-            val rssKb = parts[3].toLongOrNull()?.takeIf { it >= 0L }
-            val vszKb = parts[4].toLongOrNull()?.takeIf { it >= 0L }
-            val state = parts[5]
-            val args = parts[6].trim()
-            if (args.isEmpty() || args.startsWith("[")) continue
-            val processName = args.substringBefore(' ').trim()
-            if (processName.isEmpty()) continue
-            val packageName = processName.substringBefore(':').trim()
-            if (packageName.isEmpty() || (!TaskManagerSafetyPolicy.isValidPackageName(packageName) && packageName != "android")) {
-                continue
-            }
-            result.add(
-                RawProcessEntry(
-                    pid = pid,
-                    ppid = ppid,
-                    uid = uid,
-                    userId = TaskManagerSafetyPolicy.userIdOf(uid),
-                    processName = processName,
-                    packageName = packageName,
-                    rssKb = rssKb,
-                    vszKb = vszKb,
-                    state = state,
-                ),
-            )
+            val entry = parsePsParts(parts) ?: continue
+            result.add(entry)
         }
-        return result
+        return PsParseResult(processes = result, rawLineCount = rawLines, parsedCount = result.size)
+    }
+
+    fun parsePsOutput(raw: String): List<RawProcessEntry> = parsePsOutputDetailed(raw).processes
+
+    private fun parsePsParts(parts: List<String>): RawProcessEntry? {
+        if (parts.size < 6) return null
+        val pid = parts[0].toIntOrNull()?.takeIf { it > 0 } ?: return null
+        val ppid = parts[1].toIntOrNull() ?: return null
+        val uid = parseAndroidUidToken(parts[2]) ?: return null
+        val rssKb = parts[3].toLongOrNull()?.takeIf { it >= 0L }
+        val (vszKb, state, args) = if (parts.size >= 7 && parts[4].toLongOrNull() != null && parts[5].length <= 3) {
+            Triple(parts[4].toLongOrNull()?.takeIf { it >= 0L }, parts[5], parts[6].trim())
+        } else {
+            val tail = parts.drop(4).joinToString(" ").trim()
+            val tailParts = tail.split(wsRegex, limit = 2)
+            if (tailParts.size < 2) return null
+            Triple(null, tailParts[0], tailParts[1].trim())
+        }
+        if (args.isEmpty() || args.startsWith("[")) return null
+        val processName = args.substringBefore(' ').trim()
+        if (processName.isEmpty()) return null
+        val packageName = processName.substringBefore(':').trim()
+        if (packageName.isEmpty() || (!TaskManagerSafetyPolicy.isValidPackageName(packageName) && packageName != "android")) {
+            return null
+        }
+        return RawProcessEntry(
+            pid = pid,
+            ppid = ppid,
+            uid = uid,
+            userId = TaskManagerSafetyPolicy.userIdOf(uid),
+            processName = processName,
+            packageName = packageName,
+            rssKb = rssKb,
+            vszKb = vszKb,
+            state = state,
+        )
+    }
+
+    internal fun parseAndroidUidToken(rawToken: String): Int? {
+        val token = rawToken.trim().replace("_", "")
+        token.toIntOrNull()?.takeIf { it >= 0 }?.let { return it }
+        if (token == "system") return 1000
+        if (token == "root") return 0
+        if (token == "shell") return 2000
+        val m = androidUserUidRegex.find(token) ?: return null
+        val userId = m.groupValues[1].toIntOrNull() ?: return null
+        val kind = m.groupValues[2].lowercase()
+        val num = m.groupValues[3].toIntOrNull() ?: return null
+        val base = when (kind) {
+            "a" -> 10_000
+            "s" -> 9_000
+            "i" -> 99_000
+            else -> return null
+        }
+        return userId * TaskManagerSafetyPolicy.PER_USER_RANGE + base + num
     }
 
     fun parseUsers(raw: String): List<AndroidUserInfo> {
@@ -302,15 +337,8 @@ object TaskManagerParsers {
     }
 
     /**
-     * Parses `dumpsys batterystats --checkin` compact format.
-     * Supports:
-     * - `bt`: battery window realtime ms & start clock time
-     * - `pwi`: computed UID energy consumption in mAh
-     * - `fg`: foreground count & time (ms)
-     * - `st`: state time (foreground/background/cached)
-     * - `wl`: wake lock total duration (ms) & count
-     * - `nt`: mobile/Wi-Fi RX/TX bytes
-     * Detects stats reset or reboot by comparing with previous snapshot.
+     * Parses `dumpsys batterystats --checkin` compact format inside UserService.
+     * Supports Android 12–17 `bt`, `pwi`, `fg`, `st`, `wl`, and `nt` rows.
      */
     fun parseBatteryStatsCheckin(
         raw: String,
@@ -318,9 +346,17 @@ object TaskManagerParsers {
         nominalVoltageV: Double = BatteryStatsSnapshot.DEFAULT_NOMINAL_VOLTAGE_V,
         previous: BatteryStatsSnapshot? = null,
         timestampMs: Long = 0L,
+        truncated: Boolean = false,
     ): BatteryStatsSnapshot {
         if (raw.isBlank()) {
-            return BatteryStatsSnapshot(available = false, bootId = bootId, error = "empty_output", timestampMs = timestampMs)
+            return BatteryStatsSnapshot(
+                available = false,
+                formatLabel = "checkin_empty",
+                bootId = bootId,
+                truncated = truncated,
+                error = "empty_output",
+                timestampMs = timestampMs,
+            )
         }
         val safeVoltage = nominalVoltageV.takeIf { it.isFinite() && it in 2.5..5.0 }
             ?: BatteryStatsSnapshot.DEFAULT_NOMINAL_VOLTAGE_V
@@ -332,7 +368,7 @@ object TaskManagerParsers {
         val bgMsByUid = HashMap<Int, Long>()
         val wlMsByUid = HashMap<Int, Long>()
         val wlCountByUid = HashMap<Int, Int>()
-        val netByUid = HashMap<Int, LongArray>() // [mobRx, mobTx, wifiRx, wifiTx]
+        val netByUid = HashMap<Int, LongArray>()
 
         var sawCheckinHeader = false
         for (line in raw.lineSequence()) {
@@ -346,15 +382,13 @@ object TaskManagerParsers {
             when (tag) {
                 "bt" -> {
                     sawCheckinHeader = true
-                    // Checkin format: 9,0,i,bt,chargeCount,batteryRealtime,batteryUptime,totalRealtime,totalUptime,startClockTime,...
-                    val totalRealtimeMs = cols.getOrNull(7)?.toLongOrNull()?.takeIf { it > 0L }
                     val batteryRealtimeMs = cols.getOrNull(5)?.toLongOrNull()?.takeIf { it > 0L }
+                    val totalRealtimeMs = cols.getOrNull(7)?.toLongOrNull()?.takeIf { it > 0L }
                     windowMs = batteryRealtimeMs ?: totalRealtimeMs
                     startClockMs = cols.getOrNull(9)?.toLongOrNull()?.takeIf { it > 0L }
                 }
                 "pwi" -> {
                     if (uid == null || uid < 0) continue
-                    // 9,<uid>,l,pwi,uid,<mAh>,...
                     if (cols.getOrNull(4) == "uid") {
                         val mah = cols.getOrNull(5)?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
                         if (mah != null) {
@@ -365,16 +399,12 @@ object TaskManagerParsers {
                 }
                 "fg" -> {
                     if (uid == null || uid < 0) continue
-                    // 9,<uid>,l,fg,<totalTimeMs>,<count> (or reversed in older schemas — pick larger if plausible)
-                    val a = cols.getOrNull(4)?.toLongOrNull()?.takeIf { it >= 0L } ?: continue
-                    val b = cols.getOrNull(5)?.toLongOrNull()?.takeIf { it >= 0L } ?: 0L
-                    fgMsByUid[uid] = (fgMsByUid[uid] ?: 0L) + a
-                    if (b < 0L) continue
+                    val timeMs = cols.getOrNull(4)?.toLongOrNull()?.takeIf { it >= 0L } ?: continue
+                    fgMsByUid[uid] = (fgMsByUid[uid] ?: 0L) + timeMs
                     sawCheckinHeader = true
                 }
                 "st" -> {
                     if (uid == null || uid < 0) continue
-                    // 9,<uid>,l,st,<top>,<fgs>,<fg>,<bg>,<cached>,...
                     val bg = cols.getOrNull(7)?.toLongOrNull()?.takeIf { it >= 0L }
                     if (bg != null) {
                         bgMsByUid[uid] = (bgMsByUid[uid] ?: 0L) + bg
@@ -383,7 +413,6 @@ object TaskManagerParsers {
                 }
                 "wl" -> {
                     if (uid == null || uid < 0) continue
-                    // 9,<uid>,l,wl,<name>,<fullTime>,<fullMode>,<fullCount>,...,<partialTime>,<partialMode>,<partialCount>
                     val fullTime = cols.getOrNull(5)?.toLongOrNull()?.takeIf { it >= 0L } ?: 0L
                     val partialTime = cols.getOrNull(10)?.toLongOrNull()?.takeIf { it >= 0L } ?: 0L
                     val fullCount = cols.getOrNull(7)?.toIntOrNull()?.takeIf { it >= 0 } ?: 0
@@ -394,7 +423,6 @@ object TaskManagerParsers {
                 }
                 "nt" -> {
                     if (uid == null || uid < 0) continue
-                    // 9,<uid>,l,nt,<mobRxBytes>,<mobTxBytes>,<wifiRxBytes>,<wifiTxBytes>,...
                     val mobRx = cols.getOrNull(4)?.toLongOrNull()?.takeIf { it >= 0L } ?: continue
                     val mobTx = cols.getOrNull(5)?.toLongOrNull()?.takeIf { it >= 0L } ?: 0L
                     val wifiRx = cols.getOrNull(6)?.toLongOrNull()?.takeIf { it >= 0L } ?: 0L
@@ -412,17 +440,13 @@ object TaskManagerParsers {
         if (!sawCheckinHeader) {
             return BatteryStatsSnapshot(
                 available = false,
+                formatLabel = "checkin_unrecognized",
                 bootId = bootId,
+                truncated = truncated,
                 error = "unrecognized_format",
                 timestampMs = timestampMs,
             )
         }
-
-        val resetDetected = previous != null && previous.available && (
-            (bootId.isNotEmpty() && previous.bootId.isNotEmpty() && bootId != previous.bootId) ||
-                (startClockMs != null && previous.startClockTimeMs != null && startClockMs != previous.startClockTimeMs) ||
-                (windowMs != null && previous.windowMs != null && windowMs < previous.windowMs)
-            )
 
         val allUids = HashSet<Int>().apply {
             addAll(mahByUid.keys)
@@ -436,7 +460,6 @@ object TaskManagerParsers {
         val byUid = HashMap<Int, AppPowerStats>(allUids.size)
         for (uid in allUids) {
             val mah = mahByUid[uid]
-            // Average estimated power (mW) = (mAh * V) / (windowMs / 3,600,000 ms/h)
             val avgMw = if (mah != null && effectiveWindow != null && effectiveWindow >= 60_000L) {
                 (mah * safeVoltage * 3_600_000.0) / effectiveWindow.toDouble()
             } else {
@@ -456,25 +479,181 @@ object TaskManagerParsers {
                 wifiRxBytes = net?.get(2),
                 wifiTxBytes = net?.get(3),
                 statsWindowMs = effectiveWindow,
+                estimateMode = if (avgMw != null) PowerEstimateMode.CUMULATIVE_AVG else PowerEstimateMode.NONE,
             )
         }
 
-        return BatteryStatsSnapshot(
+        val rawSnap = BatteryStatsSnapshot(
             available = true,
+            formatLabel = "checkin",
             windowMs = effectiveWindow,
             startClockTimeMs = startClockMs,
             bootId = bootId,
-            resetDetected = resetDetected,
+            truncated = truncated,
             nominalVoltageV = safeVoltage,
             byUid = byUid,
             timestampMs = timestampMs,
         )
+        return applyBatteryStatsDelta(previous, rawSnap)
+    }
+
+    /**
+     * Fallback parser for human-readable `dumpsys batterystats` `Estimated power use (mAh):` section
+     * when `--checkin` omits `pwi` lines on newer Android 14–17 / One UI builds.
+     */
+    fun parseBatteryStatsTextFallback(
+        raw: String,
+        bootId: String,
+        nominalVoltageV: Double = BatteryStatsSnapshot.DEFAULT_NOMINAL_VOLTAGE_V,
+        previous: BatteryStatsSnapshot? = null,
+        timestampMs: Long = 0L,
+        truncated: Boolean = false,
+    ): BatteryStatsSnapshot {
+        if (raw.isBlank()) {
+            return BatteryStatsSnapshot(available = false, formatLabel = "text_empty", bootId = bootId, error = "empty_output", timestampMs = timestampMs)
+        }
+        val safeVoltage = nominalVoltageV.takeIf { it.isFinite() && it in 2.5..5.0 }
+            ?: BatteryStatsSnapshot.DEFAULT_NOMINAL_VOLTAGE_V
+        var windowMs: Long? = null
+        var inEstSection = false
+        val byUid = HashMap<Int, AppPowerStats>()
+
+        for (line in raw.lineSequence()) {
+            if (windowMs == null) {
+                estPowerDurationRegex.find(line)?.let { dm ->
+                    windowMs = parseHumanDurationMs(dm.groupValues[1])
+                }
+            }
+            val trimmed = line.trim()
+            if (trimmed.startsWith("Estimated power use (mAh):", ignoreCase = true)) {
+                inEstSection = true
+                continue
+            }
+            if (!inEstSection) continue
+            if (trimmed.isEmpty() || trimmed.startsWith("Per-PID", ignoreCase = true) || trimmed.startsWith("Statistics since", ignoreCase = true)) {
+                if (byUid.isNotEmpty()) break
+                continue
+            }
+            val m = estPowerUidLineRegex.find(line) ?: continue
+            val uid = parseAndroidUidToken(m.groupValues[1]) ?: continue
+            val mah = m.groupValues[2].toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: continue
+            val avgMw = if (windowMs != null && windowMs!! >= 60_000L) {
+                (mah * safeVoltage * 3_600_000.0) / windowMs!!.toDouble()
+            } else {
+                null
+            }
+            byUid[uid] = AppPowerStats(
+                uid = uid,
+                consumedMah = mah,
+                avgPowerMw = avgMw,
+                foregroundMs = null,
+                backgroundMs = null,
+                wakeLockMs = null,
+                wakeLockCount = null,
+                mobileRxBytes = null,
+                mobileTxBytes = null,
+                wifiRxBytes = null,
+                wifiTxBytes = null,
+                statsWindowMs = windowMs,
+                estimateMode = if (avgMw != null) PowerEstimateMode.CUMULATIVE_AVG else PowerEstimateMode.NONE,
+            )
+        }
+
+        if (byUid.isEmpty()) {
+            return BatteryStatsSnapshot(
+                available = false,
+                formatLabel = "text_unrecognized",
+                bootId = bootId,
+                truncated = truncated,
+                error = "unrecognized_format",
+                timestampMs = timestampMs,
+            )
+        }
+
+        val rawSnap = BatteryStatsSnapshot(
+            available = true,
+            formatLabel = "text_estimated",
+            windowMs = windowMs,
+            bootId = bootId,
+            truncated = truncated,
+            nominalVoltageV = safeVoltage,
+            byUid = byUid,
+            timestampMs = timestampMs,
+        )
+        return applyBatteryStatsDelta(previous, rawSnap)
+    }
+
+    internal fun parseHumanDurationMs(raw: String): Long? {
+        var total = 0L
+        var found = false
+        for (m in durationPartRegex.findAll(raw.lowercase())) {
+            val v = m.groupValues[1].toLongOrNull() ?: continue
+            found = true
+            total += when (m.groupValues[2]) {
+                "d" -> v * 86_400_000L
+                "h" -> v * 3_600_000L
+                "m" -> v * 60_000L
+                "s" -> v * 1_000L
+                "ms" -> v
+                else -> 0L
+            }
+        }
+        return if (found && total > 0L) total else null
+    }
+
+    /**
+     * Computes near-real-time estimated power (mW) from the delta between two valid BatteryStats
+     * snapshots in the SAME boot & reset cycle, when the window increased by >= 15 seconds.
+     * Falls back cleanly to cumulative average when delta is invalid or reset occurred.
+     */
+    fun applyBatteryStatsDelta(
+        previous: BatteryStatsSnapshot?,
+        current: BatteryStatsSnapshot,
+    ): BatteryStatsSnapshot {
+        if (!current.available) return current
+        if (previous == null || !previous.available) return current
+
+        val resetDetected = (current.bootId.isNotEmpty() && previous.bootId.isNotEmpty() && current.bootId != previous.bootId) ||
+            (current.startClockTimeMs != null && previous.startClockTimeMs != null && current.startClockTimeMs != previous.startClockTimeMs) ||
+            (current.windowMs != null && previous.windowMs != null && current.windowMs < previous.windowMs)
+
+        if (resetDetected) {
+            return current.copy(resetDetected = true)
+        }
+
+        val prevWin = previous.windowMs
+        val currWin = current.windowMs
+        val deltaWindowMs = if (prevWin != null && currWin != null) currWin - prevWin else null
+        if (deltaWindowMs == null || deltaWindowMs < MIN_DELTA_WINDOW_MS) {
+            return current
+        }
+
+        val voltageV = current.nominalVoltageV
+        val updated = HashMap<Int, AppPowerStats>(current.byUid.size)
+        for ((uid, currStats) in current.byUid) {
+            val prevMah = previous.byUid[uid]?.consumedMah
+            val currMah = currStats.consumedMah
+            if (prevMah != null && currMah != null && currMah >= prevMah) {
+                val deltaMah = currMah - prevMah
+                val deltaMw = (deltaMah * voltageV * 3_600_000.0) / deltaWindowMs.toDouble()
+                if (deltaMw.isFinite() && deltaMw >= 0.0) {
+                    updated[uid] = currStats.copy(
+                        avgPowerMw = deltaMw,
+                        estimateMode = PowerEstimateMode.DELTA_INTERVAL,
+                        deltaWindowMs = deltaWindowMs,
+                    )
+                    continue
+                }
+            }
+            updated[uid] = currStats
+        }
+        return current.copy(byUid = updated, resetDetected = false)
     }
 
     /**
      * Aggregates per-process CPU, RAM (PSS preferred, explicit RSS fallback), and BatteryStats
-     * into one entry per `(userId, packageName)` without double-counting shared memory or
-     * misattributing processes across shared UIDs.
+     * into one entry per `(userId, packageName)` verifying UID alignment so processes are never
+     * misattributed across user profiles or mismatched UIDs.
      */
     fun aggregateApps(
         installedApps: List<InstalledAppDescriptor>,
@@ -489,19 +668,19 @@ object TaskManagerParsers {
         supportsUserFlag: Boolean,
         selfPackage: String = TaskManagerSafetyPolicy.SELF_PACKAGE,
     ): List<AppTaskEntry> {
-        val byKey = installedApps.associateBy { "${it.userId}:${it.packageName}" }
         val procsByKey = HashMap<String, MutableList<RawProcessEntry>>()
         for (proc in processes) {
             val key = "${proc.userId}:${proc.packageName}"
-            if (byKey.containsKey(key)) {
-                procsByKey.getOrPut(key) { mutableListOf() }.add(proc)
-            }
+            procsByKey.getOrPut(key) { mutableListOf() }.add(proc)
         }
 
         val entries = ArrayList<AppTaskEntry>(installedApps.size)
         for (app in installedApps) {
             val key = "${app.userId}:${app.packageName}"
-            val procs = procsByKey[key].orEmpty()
+            // Verify UID matches the installed package descriptor before attributing CPU/RAM.
+            val procs = procsByKey[key].orEmpty().filter { proc ->
+                app.uid < 0 || proc.uid == app.uid
+            }
             val protection = TaskManagerSafetyPolicy.evaluateProtection(
                 packageName = app.packageName,
                 uid = app.uid,
@@ -514,16 +693,9 @@ object TaskManagerParsers {
                 selfPackage = selfPackage,
             )
 
-            // Only sum CPU across distinct PIDs belonging to this exact package + userId.
-            val cpuSamples = procs.mapNotNull { cpuByPid[it.pid] }
-            val cpuSum = if (cpuSamples.isNotEmpty()) {
-                cpuSamples.sum().coerceIn(0.0, 100.0)
-            } else {
-                null
-            }
+            val cpuSamples = procs.distinctBy { it.pid }.mapNotNull { cpuByPid[it.pid] }
+            val cpuSum = if (cpuSamples.isNotEmpty()) cpuSamples.sum().coerceIn(0.0, 100.0) else null
 
-            // Prefer real PSS from dumpsys meminfo (non-double-counted shared memory);
-            // fall back explicitly to RSS from ps -A and label metric type accordingly.
             var pssSum = 0L
             var hasPss = false
             val seenPids = HashSet<Int>()
@@ -547,8 +719,6 @@ object TaskManagerParsers {
             }
 
             val power = batteryStats.byUid[app.uid]
-
-            // Include running apps, OR apps with battery stats, OR protected core apps with processes.
             if (procs.isEmpty() && power == null) continue
 
             entries.add(
