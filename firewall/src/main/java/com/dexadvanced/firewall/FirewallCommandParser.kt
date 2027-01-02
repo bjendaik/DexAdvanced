@@ -121,7 +121,7 @@ object FirewallCommandParser {
         """(?i)^([A-Za-z][A-Za-z0-9_.]*)\s*[:=]\s*(true|false|enabled|disabled|allowed|denied|blocked|allow|deny)$""",
     )
     private val PKG_GENERIC_KEYED_REGEX = Regex(
-        """(?i)^(?:package\s+networking|networking\s+enabled|networking)\s*[:=]\s*(true|false|enabled|disabled|allowed|denied|blocked|allow|deny)$""",
+        """(?i)^(?:package\s+networking(?:\s+enabled)?|networking(?:\s+enabled)?)\s*[:=]\s*(true|false|enabled|disabled|allowed|denied|blocked|allow|deny)$""",
     )
 
     /** Parses output of `cmd connectivity get-chain3-enabled`. Returns null when unreadable, invalid, or conflicting. */
