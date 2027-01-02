@@ -60,6 +60,11 @@
       "resourcePackage": "com.dexadvanced.app.spen",
       "source": "base-catalog"
     },
+    "taskmanager": {
+      "packageId": "0x8c",
+      "resourcePackage": "com.dexadvanced.app.taskmanager",
+      "source": "ota"
+    },
     "workspace": {
       "packageId": "0x89",
       "resourcePackage": "com.dexadvanced.app.workspace",
