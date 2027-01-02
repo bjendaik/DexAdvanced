@@ -379,7 +379,7 @@
       "id": "firewall",
       "title": "Internet Firewall",
       "description": "Block or allow per-app internet access via Android ConnectivityService chain3 and Shizuku without VPN or root.",
-      "version": "0.1.0-dev.5",
+      "version": "0.1.0-dev.6",
       "releaseState": "dev",
       "minSdk": 31,
       "minCoreApiVersion": 2,
@@ -409,29 +409,27 @@
       },
       "filename": "DexAdvanced-firewall.apk",
       "size": 648356,
-      "sha256": "6480149d4a2ea91c5e8f568d2f98bc1bb90170ea07a995ac8f2d7959a44b0bd5",
+      "sha256": "ca87e0226b0037c9d88f48febb8d4862e4a5a306da05b5fcc4729cc738d17048",
       "releaseNotes": {
-        "version": "0.1.0-dev.5",
+        "version": "0.1.0-dev.6",
         "releaseDate": "2027-01-02",
         "translations": {
           "en": {
             "features": [],
             "fixes": [],
             "improvements": [
-              "Simplified the top status section to display only Firewall status (Ready / Unavailable / Paused) and the blocked rule count, showing warning banners only when errors, permissions, reboot resets, pending restores, or foreign conflicts occur.",
-              "Moved Firewall Profiles into its own dedicated full-screen responsive layout tab (1-column phone / 2-column Samsung DeX) for creating, applying, editing apps, renaming, duplicating, and deleting profiles.",
-              "Moved Samsung Modes & Routines integration into its own dedicated full-screen responsive layout tab (2-column on Samsung DeX) with clear shortcut toggles, profile opt-in switches, and end-routine guidance.",
-              "Updated Guided Tour to v4 (15 preserved step IDs, 12 anchors) to match the 3 separate layout tabs without replaying completed steps. No new Hover Tooltips added in DEV5."
+              "Moved Refresh and Restore All into the top status card as right-aligned icon-only Material 3 IconButtons with localized contentDescription, removing the extra action row below the tab strip.",
+              "Redesigned navigation into a Chrome-style Material 3 single-row browser tab strip (Apps, Profiles, Routines) with balanced widths, rounded top corners, subtle inactive tint, and a seamless zero-gap connection into the content container below.",
+              "Preserved search, filter, state, and all existing Firewall, Temporary Block, Profiles, Samsung Modes & Routines, Recovery Journal, and Shizuku UID 2000 logic. Updated Guided Tour descriptions while keeping all 15 step IDs intact. No new Hover Tooltips added in DEV6."
             ]
           },
           "vi": {
             "features": [],
             "fixes": [],
             "improvements": [
-              "Tối giản mục đầu chỉ hiển thị trạng thái (Sẵn sàng / Chưa sẵn sàng / Tạm dừng) và báo số quy tắc đang chặn; chỉ hiện cảnh báo khi có lỗi, thiếu quyền Shizuku, khởi động lại, chờ khôi phục hoặc xung đột quy tắc ngoài.",
-              "Tách Hồ sơ Firewall thành 1 layout/tab riêng rộng rãi (1 cột điện thoại / 2 cột Samsung DeX) để tạo, áp dụng, chọn ứng dụng, đổi tên, nhân bản và xóa hồ sơ.",
-              "Tách Chế độ & Lịch trình Samsung thành 1 layout/tab riêng rộng rãi (2 cột trên Samsung DeX) với đầy đủ công tắc hành động, hồ sơ đưa ra shortcut và hướng dẫn tạo lịch trình kết thúc.",
-              "Cập nhật Guided Tour lên v4 (giữ nguyên 15 ID bước cũ, 12 anchor) theo 3 tab/layout riêng, không phát lại các bước đã hoàn thành. Chưa bổ sung Hover Tooltip mới ở DEV5."
+              "Chuyển Làm mới và Khôi phục toàn bộ lên góc phải của thanh trạng thái đầu tiên dưới dạng Material 3 IconButton chỉ hiện biểu tượng (có contentDescription song ngữ VI/EN) và bỏ hàng nút cũ bên dưới thanh tab.",
+              "Thiết kế lại thanh điều hướng thành thanh tab dạng trình duyệt phong cách Google Chrome trên nền Material 3 (Ứng dụng, Hồ sơ, Lịch trình): 3 tab trên 1 hàng cân đối, bo tròn hai góc trên, màu nền phân biệt nhẹ cho tab không chọn và liền mạch không khe hở với nội dung bên dưới.",
+              "Giữ nguyên tìm kiếm, bộ lọc, dữ liệu khi chuyển tab và toàn bộ cơ chế Firewall Chain 3, Shizuku UID 2000, Chặn tạm thời, Hồ sơ, Samsung Modes & Routines, Recovery Journal. Cập nhật mô tả Guided Tour nhưng giữ nguyên 15 ID bước cũ. Chưa bổ sung Hover Tooltip mới ở DEV6."
             ]
           }
         }
